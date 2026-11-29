@@ -10,9 +10,9 @@ Dự án được thực hiện bởi nhóm **3 thành viên**, phân chia khố
 
 | STT | Họ và tên | MSSV | Vai trò chính | Tỷ trọng |
 | :-: | :--- | :--- | :--- | :-: |
-| 1 | *(Điền tên Thành viên 1)* | *(MSSV)* | Quét WiFi, Đánh giá An toàn 802.11 & Phát hiện Evil Twin | ~33% |
-| 2 | *(Điền tên Thành viên 2)* | *(MSSV)* | Trích xuất Gói tin 802.11 & Mô hình Machine Learning (WIDS) | ~34% |
-| 3 | *(Điền tên Thành viên 3)* | *(MSSV)* | Trợ lý AI Tư vấn, Xuất Báo cáo & Tích hợp Dashboard | ~33% |
+| 1 | *Trần Phạm Đình Hoàng* | *24162036* | Quét WiFi, Đánh giá An toàn 802.11 & Phát hiện Evil Twin | ~33% |
+| 2 | *Nguyễn Song Hoàng Phúc* | *(MSSV)* | Trích xuất Gói tin 802.11 & Mô hình Machine Learning (WIDS) | ~33% |
+| 3 | *Nguyễn Đình Thanh Sơn* | *(MSSV)* | Trợ lý AI Tư vấn, Xuất Báo cáo & Tích hợp Dashboard | ~33% |
 
 ### Chi tiết phân công từng thành viên
 
