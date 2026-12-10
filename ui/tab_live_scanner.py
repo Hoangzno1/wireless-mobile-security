@@ -1,0 +1,279 @@
+"""Giao diện Tab 1: Quét WiFi trực tiếp, Chấm điểm An toàn 802.11 & Phát hiện Evil Twin.
+
+Có thể được nhúng vào `app.py` thông qua hàm `render_live_scanner_tab()`
+hoặc chạy độc lập để kiểm thử: `streamlit run ui/tab_live_scanner.py`.
+"""
+
+from __future__ import annotations
+
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List
+
+import pandas as pd
+import streamlit as st
+
+# Đảm bảo import hoạt động kể cả khi chạy trực tiếp `streamlit run ui/tab_live_scanner.py`
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from core.security_scorer import EvilTwinAlert, ScoredNetwork, evaluate_networks
+from core.wifi_scanner import (
+    SIMULATED_SCENARIOS,
+    get_simulated_scenarios,
+    load_simulated_networks,
+    scan_wifi_windows,
+)
+
+SESSION_RESULT_KEY = "wifi_scan_result"
+
+
+def _store_result_in_session(evaluation: Dict[str, Any], scan_mode: str) -> None:
+    """Lưu kết quả đánh giá vào `st.session_state` để chia sẻ cho Tab 3 (AI Advisor & Report)."""
+    scored_dicts = [item.to_dict() for item in evaluation["scored_networks"]]
+    alert_dicts = [alert.to_dict() for alert in evaluation["evil_twin_alerts"]]
+
+    st.session_state[SESSION_RESULT_KEY] = {
+        "scored_networks": scored_dicts,
+        "evil_twin_alerts": alert_dicts,
+        "summary": evaluation["summary"],
+        "scan_mode": scan_mode,
+        "scanned_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def _render_evil_twin_alerts(alerts: List[Dict[str, Any]]) -> None:
+    """Hiển thị khu vực cảnh báo Access Point giả mạo (Evil Twin)."""
+    if not alerts:
+        st.success("✅ Không phát hiện dấu hiệu Access Point giả mạo (Evil Twin / Rogue AP).")
+        return
+
+    st.error(f"🚨 PHÁT HIỆN {len(alerts)} CẢNH BÁO EVIL TWIN / ROGUE AP!")
+    for idx, alert in enumerate(alerts, start=1):
+        with st.expander(
+            f"⚠️ Cảnh báo #{idx}: SSID '{alert['ssid']}' — Nghi ngờ BSSID {alert['suspected_bssid']} "
+            f"[{alert['severity']}]",
+            expanded=True,
+        ):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.markdown(f"**AP hợp lệ tham chiếu:** `{alert['legitimate_bssid']}`")
+                st.markdown(f"- Bảo mật: `{alert['legitimate_security']}`")
+                st.markdown(f"- Tín hiệu: `{alert['legitimate_signal']}%`")
+            with col2:
+                st.markdown(f"**AP nghi ngờ giả mạo:** `{alert['suspected_bssid']}`")
+                st.markdown(f"- Bảo mật: `{alert['suspected_security']}`")
+                signal_note = " *(cao bất thường)*" if alert.get("signal_anomaly") else ""
+                st.markdown(f"- Tín hiệu: `{alert['suspected_signal']}%`{signal_note}")
+
+            st.warning(f"**Phân tích:** {alert['reason']}")
+            st.info(f"**Khuyến nghị:** {alert['recommendation']}")
+
+
+def _render_risk_table(scored_networks: List[Dict[str, Any]]) -> None:
+    """Hiển thị bảng tổng hợp điểm an toàn và mức độ rủi ro của từng Access Point."""
+    st.subheader("📋 Bảng đánh giá bảo mật IEEE 802.11")
+
+    filter_col1, filter_col2 = st.columns([2, 1])
+    with filter_col1:
+        keyword = st.text_input(
+            "Tìm theo SSID hoặc BSSID",
+            placeholder="Nhập tên mạng WiFi hoặc địa chỉ MAC...",
+            key="live_scanner_search",
+        ).strip().lower()
+    with filter_col2:
+        selected_grades = st.multiselect(
+            "Lọc theo xếp hạng",
+            options=["A", "B", "C", "D", "F"],
+            default=["A", "B", "C", "D", "F"],
+            key="live_scanner_grade_filter",
+        )
+
+    filtered = [
+        item
+        for item in scored_networks
+        if item["grade"] in selected_grades
+        and (
+            not keyword
+            or keyword in item["ssid"].lower()
+            or keyword in item["bssid"].lower()
+        )
+    ]
+
+    if not filtered:
+        st.info("Không có Access Point nào khớp với bộ lọc hiện tại.")
+        return
+
+    rows = []
+    for item in filtered:
+        rows.append(
+            {
+                "SSID": item["ssid"],
+                "BSSID": item["bssid"],
+                "Điểm": item["score"],
+                "Hạng": item["grade"],
+                "Mức rủi ro": item["risk_label"],
+                "Evil Twin": "🚨 Nghi ngờ" if item["is_evil_twin_suspect"] else "Bình thường",
+                "Xác thực": item["authentication"],
+                "Mã hóa": item["encryption"],
+                "802.11w PMF": item["pmf_status"],
+                "WPS": item["wps_status"],
+                "Tín hiệu (%)": item["signal_percent"],
+                "Băng tần": f"{item['band']} (Ch {item['channel']})",
+            }
+        )
+
+    df = pd.DataFrame(rows)
+    st.dataframe(
+        df,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Điểm": st.column_config.ProgressColumn(
+                "Điểm (0–100)",
+                min_value=0,
+                max_value=100,
+                format="%d/100",
+            ),
+            "Tín hiệu (%)": st.column_config.ProgressColumn(
+                "Tín hiệu",
+                min_value=0,
+                max_value=100,
+                format="%d%%",
+            ),
+        },
+    )
+
+
+def _render_ap_detail_inspector(scored_networks: List[Dict[str, Any]]) -> None:
+    """Hiển thị phân tích chi tiết điểm số, lỗ hổng và khuyến nghị cho 1 AP được chọn."""
+    st.subheader("🔎 Chi tiết chấm điểm & Khuyến nghị theo Access Point")
+
+    options = {
+        f"[{item['grade']} - {item['score']}/100] {item['ssid']} ({item['bssid']})": item
+        for item in scored_networks
+    }
+    selected_label = st.selectbox(
+        "Chọn Access Point để xem chi tiết",
+        options=list(options.keys()),
+        key="live_scanner_detail_select",
+    )
+    ap = options[selected_label]
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Xác thực (max 50)", f"{ap['auth_score']} / 50", ap["authentication"])
+    c2.metric("Mã hóa (max 30)", f"{ap['encryption_score']} / 30", ap["encryption"])
+    c3.metric("802.11w PMF (max 10)", f"{ap['pmf_score']} / 10", ap["pmf_status"])
+    c4.metric("WPS (max 10)", f"{ap['wps_score']} / 10", ap["wps_status"])
+
+    if ap["penalty"] > 0:
+        st.error(f"Điểm phạt Evil Twin: **-{ap['penalty']} điểm** (Giới hạn xếp hạng F — Nguy hiểm).")
+
+    col_left, col_right = st.columns(2)
+    with col_left:
+        st.markdown("**Các phát hiện / lỗ hổng:**")
+        for finding in ap["findings"]:
+            st.markdown(f"- {finding}")
+    with col_right:
+        st.markdown("**Khuyến nghị khắc phục:**")
+        if ap["recommendations"]:
+            for rec in ap["recommendations"]:
+                st.markdown(f"- {rec}")
+        else:
+            st.markdown("- Duy trì cấu hình hiện tại và định kỳ cập nhật firmware cho Access Point.")
+
+
+def render_live_scanner_tab() -> None:
+    """Hàm chính dựng giao diện Tab 1 (Live WiFi Security Scanner)."""
+    st.header("📡 Quét WiFi & Đánh giá An toàn IEEE 802.11")
+    st.caption(
+        "Quét trực tiếp các mạng WiFi xung quanh qua `netsh wlan show networks mode=bssid` "
+        "hoặc chạy kịch bản mô phỏng để chấm điểm bảo mật (0–100, A–F) và phát hiện Evil Twin."
+    )
+
+    mode_col, scenario_col, action_col = st.columns([2, 3, 1.5])
+    with mode_col:
+        scan_mode = st.radio(
+            "Chế độ quét",
+            options=["Kịch bản mô phỏng (Demo)", "Quét trực tiếp (Windows netsh)"],
+            horizontal=False,
+            key="live_scanner_mode",
+        )
+
+    scenario_key = "mixed_campus"
+    with scenario_col:
+        if scan_mode == "Kịch bản mô phỏng (Demo)":
+            scenarios = get_simulated_scenarios()
+            scenario_key = st.selectbox(
+                "Chọn kịch bản kiểm thử",
+                options=list(scenarios.keys()),
+                format_func=lambda k: scenarios[k],
+                key="live_scanner_scenario",
+            )
+            st.caption(SIMULATED_SCENARIOS[scenario_key]["description"])
+        else:
+            st.info(
+                "Sử dụng card mạng WiFi trên Windows (`netsh`). "
+                "Lưu ý: Trên Windows 11 cần bật quyền Location để đọc danh sách BSSID."
+            )
+
+    with action_col:
+        st.write("")
+        st.write("")
+        btn_label = (
+            "🔍 Quét WiFi ngay"
+            if scan_mode == "Quét trực tiếp (Windows netsh)"
+            else "▶️ Chạy mô phỏng"
+        )
+        run_clicked = st.button(btn_label, type="primary", use_container_width=True)
+
+    if run_clicked:
+        with st.spinner("Đang thu thập dữ liệu WiFi và phân tích bảo mật 802.11..."):
+            if scan_mode == "Quét trực tiếp (Windows netsh)":
+                networks, error_msg = scan_wifi_windows()
+                if error_msg:
+                    st.error(error_msg)
+                else:
+                    evaluation = evaluate_networks(networks)
+                    _store_result_in_session(evaluation, scan_mode="live_netsh")
+            else:
+                networks = load_simulated_networks(scenario_key)
+                evaluation = evaluate_networks(networks)
+                _store_result_in_session(evaluation, scan_mode=f"simulation:{scenario_key}")
+
+    # Hiển thị kết quả nếu đã có trong session_state
+    result = st.session_state.get(SESSION_RESULT_KEY)
+    if not result:
+        st.info("Nhấn nút ở trên để bắt đầu quét WiFi trực tiếp hoặc chạy kịch bản mô phỏng.")
+        return
+
+    summary = result["summary"]
+    st.divider()
+    st.caption(f"Cập nhật lúc: `{result['scanned_at']}` | Nguồn dữ liệu: `{result['scan_mode']}`")
+
+    # 1. Thẻ chỉ số tổng quan
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Tổng số AP", summary["total_aps"])
+    m2.metric("Điểm an toàn TB", f"{summary['average_score']} / 100")
+    m3.metric("AP rủi ro cao (D/F)", summary["high_risk_count"])
+    m4.metric("Cảnh báo Evil Twin", summary["evil_twin_count"])
+
+    # 2. Cảnh báo Evil Twin
+    _render_evil_twin_alerts(result["evil_twin_alerts"])
+
+    # 3. Bảng đánh giá rủi ro
+    _render_risk_table(result["scored_networks"])
+
+    # 4. Chi tiết từng AP
+    _render_ap_detail_inspector(result["scored_networks"])
+
+
+if __name__ == "__main__":
+    st.set_page_config(
+        page_title="Live WiFi Security Scanner (Tab 1)",
+        page_icon="🛡️",
+        layout="wide",
+    )
+    render_live_scanner_tab()
