@@ -1,110 +1,144 @@
-# 🛡️ Công cụ AI Phân tích và Đánh giá Mức độ An toàn Mạng WiFi
+# Xây dựng công cụ AI phân tích và đánh giá mức độ an toàn mạng WiFi
 
-Đồ án môn học **An toàn mạng không dây và di động** — Hệ thống phân tích cấu hình bảo mật chuẩn IEEE 802.11, phát hiện Access Point giả mạo (Evil Twin), nhận diện tấn công mạng không dây bằng Machine Learning (WIDS) và tư vấn khắc phục bằng AI.
+Đồ án môn **An toàn mạng không dây và di động**. Nhóm xây dựng ứng dụng Streamlit để người dùng kiểm tra cấu hình điểm truy cập WiFi (AP), phân tích lưu lượng đã thu thập và nhận khuyến nghị khắc phục kèm căn cứ.
 
----
+**Hiện chạy được Tab 1** trên nhánh `feature/member1-live-scanner`. Tab này dùng bộ luật để chấm điểm cấu hình. Phần học máy, tư vấn và báo cáo đang ở giai đoạn lên kế hoạch trên nhánh này.
 
-## 1. Thành viên Nhóm & Phân chia Công việc
+## 1. Chạy thử Tab 1
 
-Dự án được thực hiện bởi nhóm **3 thành viên**, phân chia khối lượng công việc đồng đều (~33%/thành viên) theo 3 phân hệ cốt lõi từ xử lý lõi đến giao diện:
+Mở PowerShell tại thư mục gốc của dự án. Dùng Python 3.11 hoặc 3.12 để tạo môi trường riêng. Chạy hai lệnh đầu trong lần cài đặt đầu tiên.
 
-| STT | Họ và tên | MSSV | Vai trò chính | Tỷ trọng |
-| :-: | :--- | :--- | :--- | :-: |
-| 1 | *Trần Phạm Đình Hoàng* | *24162036* | Quét WiFi, Đánh giá An toàn 802.11 & Phát hiện Evil Twin | ~33% |
-| 2 | *Nguyễn Song Hoàng Phúc* | *(MSSV)* | Trích xuất Gói tin 802.11 & Mô hình Machine Learning (WIDS) | ~33% |
-| 3 | *Nguyễn Đình Thanh Sơn* | *(MSSV)* | Trợ lý AI Tư vấn, Xuất Báo cáo & Tích hợp Dashboard | ~33% |
-
-### Chi tiết phân công từng thành viên
-
-#### 👤 Thành viên 1 — Phân hệ Quét WiFi & Chấm điểm Cấu hình An toàn (Live Scanner & Scoring)
-- **Thiết kế bộ luật đánh giá chuẩn IEEE 802.11** ([config/security_rules.py](config/security_rules.py)): Xây dựng tiêu chí chấm điểm cho chuẩn xác thực (`WPA3`, `WPA2`, `WPA`, `WEP`, `Open`), thuật toán mã hóa (`GCMP`, `CCMP/AES`, `TKIP`), cơ chế `802.11w PMF` và `WPS`.
-- **Xây dựng bộ quét mạng WiFi** ([core/wifi_scanner.py](core/wifi_scanner.py)): Quét trực tiếp các điểm phát sóng xung quanh qua card mạng Windows (`netsh wlan show networks mode=bssid`), phân tích cú pháp dữ liệu đầu ra và xây dựng bộ kịch bản mô phỏng để kiểm thử.
-- **Thuật toán chấm điểm & phát hiện Evil Twin** ([core/security_scorer.py](core/security_scorer.py)): Tính điểm an toàn thang `0–100` (xếp hạng `A–F`), phát hiện bất thường Access Point giả mạo (trùng SSID nhưng hạ cấp bảo mật).
-- **Giao diện Tab 1** ([ui/tab_live_scanner.py](ui/tab_live_scanner.py)): Hiển thị kết quả quét trực tiếp, bảng đánh giá mức độ rủi ro và cảnh báo Evil Twin.
-
-#### 👤 Thành viên 2 — Phân hệ Phân tích Gói tin & Mô hình Machine Learning (WIDS)
-- **Thiết kế lược đồ đặc trưng 802.11** ([ai_engine/feature_schema.py](ai_engine/feature_schema.py)): Định nghĩa 9 đặc trưng vật lý và giao thức theo cửa sổ thời gian 1 giây (`packet_rate`, `deauth_ratio`, `beacon_ratio`, `eapol_ratio`, `arp_ratio`, `retry_ratio`, `rssi_std_dbm`, `seq_num_gap_avg`, `unique_bssid_count`).
-- **Bộ trích xuất gói tin** ([core/pcap_extractor.py](core/pcap_extractor.py)): Đọc và trích xuất đặc trưng từ tệp bắt gói tin `.pcap` và `.csv`.
-- **Dữ liệu & Pipeline huấn luyện ML** ([ml_pipeline/train_model.py](ml_pipeline/train_model.py), [data/](data/)): Xây dựng tập dữ liệu đặc trưng 802.11 (`awid_80211_features_dataset.csv`), bộ kịch bản mẫu (`sample_pcaps/`), chuẩn hóa dữ liệu (`StandardScaler`), huấn luyện và đánh giá mô hình **Random Forest Classifier**.
-- **Bộ máy suy diễn phát hiện tấn công** ([ai_engine/anomaly_detector.py](ai_engine/anomaly_detector.py)): Tải mô hình đã huấn luyện và dự đoán 5 trạng thái lưu lượng (`Normal`, `Deauth_Flood`, `Evil_Twin_Beacon`, `Handshake_KRACK`, `ARP_Spoofing_MITM`).
-
-#### 👤 Thành viên 3 — Phân hệ Trợ lý AI, Báo cáo & Tích hợp Hệ thống (AI Advisor & Dashboard)
-- **Trợ lý AI tư vấn bảo mật** ([ai_engine/llm_advisor.py](ai_engine/llm_advisor.py)): Triển khai 2 chế độ hoạt động gồm **Offline Expert AI** (suy diễn cục bộ không cần Internet/API Key) và tích hợp **Google Gemini LLM** (khi cấu hình API Key).
-- **Module xuất báo cáo** ([reports/report_generator.py](reports/report_generator.py)): Tổng hợp kết quả quét WiFi, cảnh báo WIDS và khuyến nghị khắc phục thành báo cáo Markdown (`.md`).
-- **Giao diện phân tích WIDS & AI Advisor** ([ui/tab_pcap_analyzer.py](ui/tab_pcap_analyzer.py), [ui/tab_ai_advisor.py](ui/tab_ai_advisor.py), [ui/components.py](ui/components.py)): Xây dựng Tab 2 (biểu đồ phân tích lưu lượng & kết quả phát hiện tấn công), Tab 3 (tư vấn AI & tải báo cáo) cùng các thành phần UI dùng chung.
-- **Tích hợp ứng dụng chính & cấu hình môi trường** ([app.py](app.py), [requirements.txt](requirements.txt), [.env.example](.env.example)): Ghép nối toàn bộ 3 tab trên Streamlit, quản lý sidebar cấu hình, hiển thị chỉ số mô hình và nút huấn luyện lại mô hình trực tiếp.
-
----
-
-## 2. Tính năng Cốt lõi
-
-1. **Quét & Chấm điểm An toàn WiFi Xung quanh (Live WiFi Security Scanner):**
-   - Quét trực tiếp các mạng WiFi xung quanh thông qua card mạng (`netsh wlan show networks mode=bssid`) hoặc chạy bộ dữ liệu kịch bản mô phỏng.
-   - Chấm điểm an toàn trên thang **0 – 100 điểm** (Xếp hạng **A, B, C, D, F**) dựa trên: Chuẩn xác thực (`WPA3`, `WPA2`, `WPA`, `WEP`, `Open`), Thuật toán mã hóa (`GCMP`, `CCMP/AES`, `TKIP`), trạng thái **802.11w PMF (Protected Management Frames)** và **WPS**.
-   - Tự động phát hiện **Evil Twin / Rogue AP** (AP giả mạo trùng tên SSID nhưng hạ cấp bảo mật để lừa người dùng kết nối).
-
-2. **Mô hình Machine Learning Phát hiện Tấn công Không dây (AI WIDS):**
-   - Trích xuất 9 đặc trưng vật lý và giao thức 802.11 từ file bắt gói tin `.pcap` / `.csv` theo cửa sổ thời gian 1 giây.
-   - Sử dụng mô hình **Random Forest Classifier** để nhận diện 5 trạng thái:
-     - `Normal`: Lưu lượng bình thường
-     - `Deauth_Flood`: Tấn công ngắt kết nối 802.11 Deauthentication / Disassociation
-     - `Evil_Twin_Beacon`: Tấn công phát sóng AP giả mạo / Beacon Flood
-     - `Handshake_KRACK`: Tấn công ép bắt gói xác thực EAPOL 4-way Handshake / KRACK
-     - `ARP_Spoofing_MITM`: Tấn công đầu độc ARP nghe lén bên trong mạng WiFi
-
-3. **Trợ lý AI Tư vấn Bảo mật & Xuất Báo cáo (AI Security Advisor):**
-   - Hỗ trợ cả 2 chế độ: **Offline Expert AI** (chạy ngay không cần Internet/API Key) và **Google Gemini LLM** (khi nhập API Key).
-   - Xuất báo cáo đánh giá rủi ro và hướng dẫn cấu hình khắc phục ra file Markdown (`.md`).
-
----
-
-## 3. Cấu trúc Thư mục Dự án
-
-```text
-wireless & mobile security/
-├── app.py                        # Ứng dụng Streamlit chính (tích hợp 3 tab & sidebar)
-├── requirements.txt              # Danh sách thư viện Python cần thiết
-├── .env.example                  # Mẫu cấu hình biến môi trường (Gemini API Key)
-├── config/
-│   └── security_rules.py         # Bộ luật chấm điểm bảo mật 802.11
-├── core/
-│   ├── wifi_scanner.py           # Quét WiFi qua netsh & dữ liệu mô phỏng
-│   ├── security_scorer.py        # Chấm điểm an toàn & phát hiện Evil Twin
-│   └── pcap_extractor.py         # Trích xuất đặc trưng từ file .pcap / .csv
-├── ai_engine/
-│   ├── feature_schema.py         # Định nghĩa 9 đặc trưng 802.11 cho mô hình WIDS
-│   ├── anomaly_detector.py       # Suy diễn phát hiện 5 lớp tấn công không dây
-│   └── llm_advisor.py            # Trợ lý tư vấn bảo mật (Offline Expert & Gemini LLM)
-├── ml_pipeline/
-│   ├── train_model.py            # Sinh dữ liệu & huấn luyện mô hình Random Forest
-│   └── saved_models/             # Lưu model, scaler và metrics đã huấn luyện
-├── reports/
-│   └── report_generator.py       # Xuất báo cáo đánh giá bảo mật (.md)
-├── ui/
-│   ├── components.py             # Các thành phần giao diện dùng chung
-│   ├── tab_live_scanner.py       # Giao diện Tab 1: Quét & chấm điểm WiFi
-│   ├── tab_pcap_analyzer.py      # Giao diện Tab 2: Phân tích gói tin & WIDS
-│   └── tab_ai_advisor.py         # Giao diện Tab 3: Trợ lý AI & xuất báo cáo
-└── data/
-    ├── datasets/                 # Tập dữ liệu huấn luyện 802.11
-    └── sample_pcaps/             # Các file kịch bản lưu lượng mẫu để demo
-```
-
----
-
-## 4. Hướng dẫn Cài đặt & Chạy Công cụ
-
-### Bước 1: Cài đặt thư viện
 ```powershell
-pip install -r requirements.txt
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install streamlit pandas
+.\.venv\Scripts\python.exe -m streamlit run ui/tab_live_scanner.py
 ```
 
-### Bước 2: Huấn luyện mô hình Machine Learning & Sinh dữ liệu mẫu
+Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
+
+Nếu chưa cài giao diện, có thể chạy riêng ba kịch bản bằng Python từ thư mục gốc.
+
 ```powershell
-python ml_pipeline/train_model.py
+@"
+from core.wifi_scanner import SIMULATED_SCENARIOS, load_simulated_networks
+from core.security_scorer import evaluate_networks
+
+for key in SIMULATED_SCENARIOS:
+    result = evaluate_networks(load_simulated_networks(key))
+    print(key, result["summary"])
+"@ | python -
 ```
 
-### Bước 3: Khởi chạy giao diện Web Dashboard
-```powershell
-streamlit run app.py
+| Kịch bản | Số AP | Điểm trung bình | Cảnh báo nghi ngờ Evil Twin |
+|---|---:|---:|---:|
+| `mixed_campus` | 6 | 45,5 | 1 |
+| `evil_twin_attack` | 4 | 45,5 | 2 |
+| `secure_enterprise` | 3 | 95,7 | 0 |
+
+Đây là kết quả tham chiếu của bộ luật hiện tại trên dữ liệu mô phỏng. Khi thay đổi trọng số, hãy giải thích chênh lệch trong pull request. Bảng này không đo độ chính xác của mô hình học máy.
+
+## 2. Phạm vi bản demo đầu tiên
+
+| Câu hỏi cần trả lời | Phương pháp | Kết quả cần hiển thị |
+|---|---|---|
+| Cấu hình AP có điểm yếu nào? | Chấm điểm theo luật | Điểm, lý do, dữ liệu còn thiếu và cảnh báo cần xác minh |
+| Lưu lượng được cung cấp có bất thường không? | Mô hình học máy phân loại từng cửa sổ thời gian trong CSV | Nhãn `Normal` hoặc `Anomalous`, thời gian và số mẫu mỗi loại |
+| Người dùng cần làm gì tiếp theo? | Tổng hợp phát hiện theo quy tắc cục bộ | Khuyến nghị theo mức ưu tiên và báo cáo Markdown |
+
+**Ưu tiên hoàn thành luồng CSV → dự đoán → báo cáo** trước khi mở rộng sang đọc PCAP trực tiếp, phân loại nhiều kiểu bất thường, SHAP hoặc Gemini. Bản demo phải chạy được khi không có API key.
+
+Kết quả quét và kết quả phân tích tệp là hai nguồn độc lập. Nếu chưa xác minh chúng thuộc cùng AP và khoảng thời gian, hãy trình bày riêng trong báo cáo. Khi chưa tải tệp, hiển thị “Chưa phân tích lưu lượng”.
+
+## 3. Phân công và tiêu chí hoàn thành
+
+| Thành viên | MSSV | Phụ trách | Bàn giao đầu tiên |
+|---|---|---|---|
+| Trần Phạm Đình Hoàng | 24162036 | Quét WiFi, bộ luật, Tab 1 | Kết quả quét mẫu và kiểm thử dữ liệu thiếu |
+| Nguyễn Song Hoàng Phúc | Cần bổ sung | Dữ liệu, huấn luyện, đánh giá mô hình | CSV mẫu, mô tả cột và cách chia tập |
+| Nguyễn Đình Thanh Sơn | Cần bổ sung | Tích hợp Streamlit, tư vấn, báo cáo | Khung ứng dụng đọc được kết quả mẫu của hai phần |
+
+### Hoàng — Đánh giá cấu hình WiFi
+
+- [x] Xây dựng [bộ luật](config/security_rules.py), [bộ quét](core/wifi_scanner.py), [bộ chấm điểm](core/security_scorer.py) và [Tab 1](ui/tab_live_scanner.py).
+- [ ] Sửa trường hợp xác thực và mã hóa đều là `Unknown` nhưng chương trình vẫn nhận xét “Cấu hình bảo mật tốt”. Trả về “Chưa đủ dữ liệu” và loại các AP chưa thể xếp hạng khỏi thống kê AP an toàn.
+- [ ] Phân biệt giá trị quan sát được, suy luận và chưa xác định cho từng tiêu chí. Ghi rõ nguồn mô phỏng ở cấp lần quét. Hiện PMF có thể được suy luận từ chuẩn xác thực, còn WPS có thể chưa xác định.
+- [ ] Ghi căn cứ của từng trọng số, mức phạt và ngưỡng xếp hạng vào `docs/scoring_methodology.md`. Thang điểm 0–100 do nhóm thiết kế.
+- [ ] Viết kiểm thử cho dữ liệu rỗng, thiếu trường, hai AP hợp lệ cùng SSID và các kịch bản mô phỏng. Cảnh báo nghi ngờ Evil Twin cần nêu lý do và yêu cầu xác minh.
+
+### Phúc — Phân tích lưu lượng bằng học máy
+
+- [ ] Khảo sát AWID hoặc bộ dữ liệu phù hợp. Ghi nguồn, phiên bản, quyền sử dụng, phân bố nhãn và mã phiên thu thập vào `data/README.md`.
+- [ ] Đối chiếu dữ liệu thực với các đặc trưng dự kiến ở mục 4. Gửi Sơn một CSV hợp lệ và một CSV thiếu cột để kiểm tra giao diện.
+- [ ] Chia tập theo phiên thu thập trước khi học các phép biến đổi dữ liệu. Chỉ dùng tập huấn luyện để khớp các bước tiền xử lý. Giữ tập kiểm thử riêng đến lần đánh giá cuối.
+- [ ] So sánh Logistic Regression, Decision Tree và Random Forest trên cùng cách chia tập. Ghi Precision, Recall của lớp bất thường, Macro F1, tỷ lệ báo động giả và ma trận nhầm lẫn.
+- [ ] Bàn giao hàm dự đoán, mô hình, phiên bản đặc trưng, số liệu đánh giá và lệnh tái lập thí nghiệm. Dữ liệu mô phỏng chỉ phục vụ kiểm thử và demo.
+
+### Sơn — Tích hợp ứng dụng và báo cáo
+
+- [ ] Tạo `app.py`, `requirements.txt` và ghép Tab 1 qua `render_live_scanner_tab()`. Kiểm tra cài đặt từ môi trường Python trống.
+- [ ] Tab 2 đọc CSV, kiểm tra cột, hiển thị kết quả theo thời gian. Báo rõ khi thiếu mô hình, tệp rỗng hoặc sai định dạng.
+- [ ] Tab 3 tổng hợp phát hiện, giải thích căn cứ và xuất báo cáo Markdown. Cho phép xuất riêng kết quả quét khi chưa có dữ liệu lưu lượng.
+- [ ] Tab 4 hiển thị số liệu thực nghiệm do Phúc bàn giao, kèm phiên bản mô hình và tập đánh giá.
+- [ ] Kiểm tra thao tác đổi tệp và quét lại để tránh hiển thị kết quả cũ sau khi lần xử lý mới thất bại.
+
+## 4. Quy ước dữ liệu khi tích hợp
+
+### Kết quả quét đã có
+
+Tab 1 lưu vào `st.session_state["wifi_scan_result"]`. Các tab khác đọc bằng `st.session_state.get("wifi_scan_result")` để xử lý được trường hợp người dùng chưa quét.
+
+| Trường | Nội dung |
+|---|---|
+| `scan_mode` | `live_netsh` hoặc `simulation:<tên_kịch_bản>` |
+| `scanned_at` | Thời điểm quét theo định dạng `YYYY-MM-DD HH:MM:SS` |
+| `scored_networks` | Danh sách từ điển chứa kết quả từng AP |
+| `evil_twin_alerts` | Danh sách cảnh báo cần xác minh |
+| `summary` | Tổng số AP, điểm trung bình, số cảnh báo và phân bố hạng |
+
+### Đầu vào và đầu ra học máy đề xuất
+
+Phúc và Sơn chốt định dạng trước khi viết phần xử lý CSV. Mỗi dòng dự kiến đại diện cho một cửa sổ 1 giây trong một phiên. Giữ `session_id` và `window_start` để đối chiếu kết quả. Trường `label` chỉ dùng khi huấn luyện và đánh giá. Không đưa ba trường này vào đặc trưng dự đoán.
+
+Chín đặc trưng dự kiến gồm `packet_rate`, `deauth_ratio`, `beacon_ratio`, `eapol_ratio`, `arp_ratio`, `retry_ratio`, `rssi_std_dbm`, `seq_num_gap_avg` và `unique_bssid_count`. Chỉ giữ các đặc trưng tính được nhất quán khi huấn luyện và khi chạy ứng dụng. Thống nhất kiểu dữ liệu, đơn vị, mẫu số của từng tỷ lệ và cách xử lý giá trị thiếu trong `ai_engine/feature_schema.py`.
+
+Ví dụ minh họa cho `st.session_state["traffic_result"]` sau khi dự đoán thành công.
+
+```json
+{
+  "source": "demo.csv",
+  "model_version": "example-v1",
+  "windows": [
+    {"session_id": "demo-01", "window_start": "2026-01-01T09:00:00Z", "prediction": "Normal"},
+    {"session_id": "demo-01", "window_start": "2026-01-01T09:00:01Z", "prediction": "Anomalous"}
+  ]
+}
 ```
+
+Nếu thay đổi tên trường hoặc kiểu dữ liệu, cập nhật ví dụ, tệp mẫu và kiểm thử tích hợp trong cùng pull request.
+
+## 5. Lộ trình đề xuất trong bốn tuần
+
+| Tuần | Mốc chung | Điều kiện chuyển bước |
+|---|---|---|
+| 1 | Chốt dữ liệu và ghép khung ứng dụng | Tab 1 chạy được, Tab 2 đọc được CSV mẫu và báo đúng lỗi thiếu cột |
+| 2 | Huấn luyện và đánh giá | Có kết quả so sánh mô hình, kiểm tra tách phiên và chạy dự đoán trên tệp mới |
+| 3 | Tích hợp và xuất báo cáo | Chạy trọn luồng ngoại tuyến, phân biệt rõ dữ liệu quét và dữ liệu tải lên |
+| 4 | Kiểm thử chéo và chuẩn bị bảo vệ | Một thành viên khác cài lại từ đầu, chạy demo và tái lập kết quả theo tài liệu |
+
+## 6. Quy trình làm việc chung
+
+1. Mỗi người phát triển trên nhánh riêng. Hoàng tiếp tục nhánh hiện tại. Phúc và Sơn có thể dùng `feature/member2-wids` và `feature/member3-dashboard`.
+2. Mở pull request vào `main` theo từng phần nhỏ. Ghi rõ thay đổi, cách chạy thử, kết quả mong đợi và thay đổi định dạng dữ liệu nếu có.
+3. Một thành viên khác chạy thử trước khi gộp. Ưu tiên gộp Tab 1 và mẫu dữ liệu sớm để các phần còn lại có thể tích hợp.
+4. Cập nhật ô công việc, lệnh cài đặt và hướng dẫn chạy ngay khi phần tương ứng được gộp.
+
+**Bảo vệ dữ liệu.** Chỉ dùng dữ liệu được phép xử lý. Không commit API key, tệp bắt gói thô hoặc thông tin nhận diện mạng thật. Ẩn danh dữ liệu mẫu trước khi chia sẻ. Nếu bổ sung Gemini, mặc định giữ dữ liệu cục bộ và cho người dùng xem nội dung đã ẩn danh trước khi gửi.
+
+## 7. Kiểm tra trước khi bảo vệ
+
+- [ ] Cài được trên máy mới theo README và chạy được khi không có API key.
+- [ ] Demo được một mạng thiếu thông tin và giải thích vì sao chưa thể kết luận an toàn.
+- [ ] Chỉ ra căn cứ của một cảnh báo nghi ngờ Evil Twin và một trường hợp có thể báo nhầm.
+- [ ] Phân tích CSV bằng mô hình đã huấn luyện, giải thích một dự đoán sai trên tập kiểm thử.
+- [ ] Xuất báo cáo có nguồn dữ liệu, thời điểm, phiên bản mô hình nếu có, giới hạn và khuyến nghị.
+- [ ] Bổ sung đủ MSSV, rà soát dữ liệu nhạy cảm và kiểm tra lại các lệnh trên nhánh `main`.
