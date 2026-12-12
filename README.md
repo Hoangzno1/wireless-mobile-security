@@ -1,10 +1,63 @@
-# Xây dựng công cụ AI phân tích và đánh giá mức độ an toàn mạng WiFi
+<div align="center">
 
-Đồ án môn **An toàn mạng không dây và di động**. Nhóm xây dựng ứng dụng Streamlit để người dùng kiểm tra cấu hình điểm truy cập WiFi (AP), phân tích lưu lượng đã thu thập và nhận khuyến nghị khắc phục kèm căn cứ.
+<img src="https://cdn.jsdelivr.net/npm/lucide-static@0.468.0/icons/wifi.svg" width="84" alt="WiFi">
 
-**Hiện chạy được Tab 1** trên nhánh `feature/member1-live-scanner`. Tab này dùng bộ luật để chấm điểm cấu hình. Phần học máy, tư vấn và báo cáo đang ở giai đoạn lên kế hoạch trên nhánh này.
+# 🛡️ Xây dựng công cụ AI phân tích và đánh giá mức độ an toàn mạng WiFi
 
-## 1. Chạy thử Tab 1
+**Đồ án môn An toàn mạng không dây và di động**
+
+<img alt="Python" src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white">
+<img alt="Streamlit" src="https://img.shields.io/badge/Streamlit-D63B45?style=flat-square&logo=streamlit&logoColor=white">
+<img alt="IEEE 802.11" src="https://img.shields.io/badge/IEEE-802.11-116C75?style=flat-square">
+<img alt="Đang phát triển" src="https://img.shields.io/badge/Status-In_development-8657BA?style=flat-square">
+
+[Thành viên](#team) · [Tính năng](#features) · [Chạy thử](#start) · [Nhiệm vụ](#tasks) · [Tích hợp](#integration) · [Lộ trình](#roadmap)
+
+</div>
+
+Ứng dụng giúp người dùng kiểm tra cấu hình điểm truy cập WiFi (AP), nhận diện dấu hiệu bất thường trong lưu lượng và chọn biện pháp khắc phục dựa trên kết quả phân tích.
+
+> [!NOTE]
+> **Có thể chạy ngay Tab 1** để quét WiFi trên Windows hoặc thử ba kịch bản mô phỏng. Tab này chấm điểm theo bộ luật. Mô hình học máy, trợ lý và báo cáo đang trong kế hoạch phát triển.
+
+<a name="team"></a>
+
+## 👥 1. Thành viên và phân công
+
+| STT | Thành viên | MSSV | Phụ trách | Bàn giao đầu tiên |
+|:---:|---|:---:|---|---|
+| 1 | **Trần Phạm Đình Hoàng** | 24162036 | Quét WiFi, bộ luật, Tab 1 | Kết quả quét mẫu và kiểm thử dữ liệu thiếu |
+| 2 | **Nguyễn Song Hoàng Phúc** | Cần bổ sung | Dữ liệu, huấn luyện, đánh giá mô hình | CSV mẫu, mô tả cột và cách chia tập |
+| 3 | **Nguyễn Đình Thanh Sơn** | Cần bổ sung | Tích hợp Streamlit, tư vấn, báo cáo | Khung ứng dụng đọc được kết quả mẫu của hai phần |
+
+<a name="features"></a>
+
+## ✨ 2. Tính năng chính
+
+| Phân hệ | Chức năng | Trạng thái |
+|---|---|---|
+| 📡 **Tab 1 · Live WiFi Scanner** | Quét AP, chấm điểm 0–100, cảnh báo nghi ngờ Evil Twin | 🟢 Đã có bản chạy thử |
+| 📊 **Tab 2 · AI Traffic Analyzer** | Phân loại lưu lượng từ CSV theo từng cửa sổ thời gian | 🟡 Dự kiến |
+| 💬 **Tab 3 · Security Advisor** | Giải thích phát hiện, đề xuất khắc phục và xuất báo cáo Markdown | 🟡 Dự kiến |
+| 📈 **Tab 4 · Model Evaluation** | So sánh mô hình và xem ma trận nhầm lẫn | 🟡 Dự kiến |
+
+### Mục tiêu bản demo đầu tiên
+
+| Câu hỏi cần trả lời | Phương pháp | Kết quả cần hiển thị |
+|---|---|---|
+| Cấu hình AP có điểm yếu nào? | Chấm điểm theo luật | Điểm, lý do, dữ liệu còn thiếu và cảnh báo cần xác minh |
+| Lưu lượng được cung cấp có bất thường không? | Mô hình học máy phân loại từng cửa sổ thời gian trong CSV | Nhãn `Normal` hoặc `Anomalous`, thời gian và số mẫu mỗi loại |
+| Người dùng cần làm gì tiếp theo? | Tổng hợp phát hiện theo quy tắc cục bộ | Khuyến nghị theo mức ưu tiên và báo cáo Markdown |
+
+**Ưu tiên hoàn thành luồng CSV → dự đoán → báo cáo** trước khi mở rộng sang đọc PCAP trực tiếp, phân loại nhiều kiểu bất thường, SHAP hoặc Gemini. Bản demo phải chạy được khi không có API key.
+
+Kết quả quét và kết quả phân tích tệp là hai nguồn độc lập. Nếu chưa xác minh chúng thuộc cùng AP và khoảng thời gian, hãy trình bày riêng trong báo cáo. Khi chưa tải tệp, hiển thị “Chưa phân tích lưu lượng”.
+
+<a name="start"></a>
+
+## 🚀 3. Cài đặt và chạy thử
+
+### Cài đặt và khởi chạy
 
 Mở PowerShell tại thư mục gốc của dự án. Dùng Python 3.11 hoặc 3.12 để tạo môi trường riêng. Chạy hai lệnh đầu trong lần cài đặt đầu tiên.
 
@@ -15,6 +68,8 @@ python -m venv .venv
 ```
 
 Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
+
+### Kiểm tra ba kịch bản mô phỏng
 
 Nếu chưa cài giao diện, có thể chạy riêng ba kịch bản bằng Python từ thư mục gốc.
 
@@ -37,27 +92,11 @@ for key in SIMULATED_SCENARIOS:
 
 Đây là kết quả tham chiếu của bộ luật hiện tại trên dữ liệu mô phỏng. Khi thay đổi trọng số, hãy giải thích chênh lệch trong pull request. Bảng này không đo độ chính xác của mô hình học máy.
 
-## 2. Phạm vi bản demo đầu tiên
+<a name="tasks"></a>
 
-| Câu hỏi cần trả lời | Phương pháp | Kết quả cần hiển thị |
-|---|---|---|
-| Cấu hình AP có điểm yếu nào? | Chấm điểm theo luật | Điểm, lý do, dữ liệu còn thiếu và cảnh báo cần xác minh |
-| Lưu lượng được cung cấp có bất thường không? | Mô hình học máy phân loại từng cửa sổ thời gian trong CSV | Nhãn `Normal` hoặc `Anomalous`, thời gian và số mẫu mỗi loại |
-| Người dùng cần làm gì tiếp theo? | Tổng hợp phát hiện theo quy tắc cục bộ | Khuyến nghị theo mức ưu tiên và báo cáo Markdown |
+## 📋 4. Nhiệm vụ từng thành viên
 
-**Ưu tiên hoàn thành luồng CSV → dự đoán → báo cáo** trước khi mở rộng sang đọc PCAP trực tiếp, phân loại nhiều kiểu bất thường, SHAP hoặc Gemini. Bản demo phải chạy được khi không có API key.
-
-Kết quả quét và kết quả phân tích tệp là hai nguồn độc lập. Nếu chưa xác minh chúng thuộc cùng AP và khoảng thời gian, hãy trình bày riêng trong báo cáo. Khi chưa tải tệp, hiển thị “Chưa phân tích lưu lượng”.
-
-## 3. Phân công và tiêu chí hoàn thành
-
-| Thành viên | MSSV | Phụ trách | Bàn giao đầu tiên |
-|---|---|---|---|
-| Trần Phạm Đình Hoàng | 24162036 | Quét WiFi, bộ luật, Tab 1 | Kết quả quét mẫu và kiểm thử dữ liệu thiếu |
-| Nguyễn Song Hoàng Phúc | Cần bổ sung | Dữ liệu, huấn luyện, đánh giá mô hình | CSV mẫu, mô tả cột và cách chia tập |
-| Nguyễn Đình Thanh Sơn | Cần bổ sung | Tích hợp Streamlit, tư vấn, báo cáo | Khung ứng dụng đọc được kết quả mẫu của hai phần |
-
-### Hoàng — Đánh giá cấu hình WiFi
+### 📡 Hoàng — Đánh giá cấu hình WiFi
 
 - [x] Xây dựng [bộ luật](config/security_rules.py), [bộ quét](core/wifi_scanner.py), [bộ chấm điểm](core/security_scorer.py) và [Tab 1](ui/tab_live_scanner.py).
 - [ ] Sửa trường hợp xác thực và mã hóa đều là `Unknown` nhưng chương trình vẫn nhận xét “Cấu hình bảo mật tốt”. Trả về “Chưa đủ dữ liệu” và loại các AP chưa thể xếp hạng khỏi thống kê AP an toàn.
@@ -65,7 +104,7 @@ Kết quả quét và kết quả phân tích tệp là hai nguồn độc lập
 - [ ] Ghi căn cứ của từng trọng số, mức phạt và ngưỡng xếp hạng vào `docs/scoring_methodology.md`. Thang điểm 0–100 do nhóm thiết kế.
 - [ ] Viết kiểm thử cho dữ liệu rỗng, thiếu trường, hai AP hợp lệ cùng SSID và các kịch bản mô phỏng. Cảnh báo nghi ngờ Evil Twin cần nêu lý do và yêu cầu xác minh.
 
-### Phúc — Phân tích lưu lượng bằng học máy
+### 🧠 Phúc — Phân tích lưu lượng bằng học máy
 
 - [ ] Khảo sát AWID hoặc bộ dữ liệu phù hợp. Ghi nguồn, phiên bản, quyền sử dụng, phân bố nhãn và mã phiên thu thập vào `data/README.md`.
 - [ ] Đối chiếu dữ liệu thực với các đặc trưng dự kiến ở mục 4. Gửi Sơn một CSV hợp lệ và một CSV thiếu cột để kiểm tra giao diện.
@@ -73,7 +112,7 @@ Kết quả quét và kết quả phân tích tệp là hai nguồn độc lập
 - [ ] So sánh Logistic Regression, Decision Tree và Random Forest trên cùng cách chia tập. Ghi Precision, Recall của lớp bất thường, Macro F1, tỷ lệ báo động giả và ma trận nhầm lẫn.
 - [ ] Bàn giao hàm dự đoán, mô hình, phiên bản đặc trưng, số liệu đánh giá và lệnh tái lập thí nghiệm. Dữ liệu mô phỏng chỉ phục vụ kiểm thử và demo.
 
-### Sơn — Tích hợp ứng dụng và báo cáo
+### 🖥️ Sơn — Tích hợp ứng dụng và báo cáo
 
 - [ ] Tạo `app.py`, `requirements.txt` và ghép Tab 1 qua `render_live_scanner_tab()`. Kiểm tra cài đặt từ môi trường Python trống.
 - [ ] Tab 2 đọc CSV, kiểm tra cột, hiển thị kết quả theo thời gian. Báo rõ khi thiếu mô hình, tệp rỗng hoặc sai định dạng.
@@ -81,7 +120,9 @@ Kết quả quét và kết quả phân tích tệp là hai nguồn độc lập
 - [ ] Tab 4 hiển thị số liệu thực nghiệm do Phúc bàn giao, kèm phiên bản mô hình và tập đánh giá.
 - [ ] Kiểm tra thao tác đổi tệp và quét lại để tránh hiển thị kết quả cũ sau khi lần xử lý mới thất bại.
 
-## 4. Quy ước dữ liệu khi tích hợp
+<a name="integration"></a>
+
+## 🔗 5. Quy ước dữ liệu khi tích hợp
 
 ### Kết quả quét đã có
 
@@ -116,7 +157,9 @@ Ví dụ minh họa cho `st.session_state["traffic_result"]` sau khi dự đoán
 
 Nếu thay đổi tên trường hoặc kiểu dữ liệu, cập nhật ví dụ, tệp mẫu và kiểm thử tích hợp trong cùng pull request.
 
-## 5. Lộ trình đề xuất trong bốn tuần
+<a name="roadmap"></a>
+
+## 🗓️ 6. Lộ trình đề xuất trong bốn tuần
 
 | Tuần | Mốc chung | Điều kiện chuyển bước |
 |---|---|---|
@@ -125,7 +168,9 @@ Nếu thay đổi tên trường hoặc kiểu dữ liệu, cập nhật ví d�
 | 3 | Tích hợp và xuất báo cáo | Chạy trọn luồng ngoại tuyến, phân biệt rõ dữ liệu quét và dữ liệu tải lên |
 | 4 | Kiểm thử chéo và chuẩn bị bảo vệ | Một thành viên khác cài lại từ đầu, chạy demo và tái lập kết quả theo tài liệu |
 
-## 6. Quy trình làm việc chung
+<a name="workflow"></a>
+
+## 🌿 7. Quy trình làm việc với Git
 
 1. Mỗi người phát triển trên nhánh riêng. Hoàng tiếp tục nhánh hiện tại. Phúc và Sơn có thể dùng `feature/member2-wids` và `feature/member3-dashboard`.
 2. Mở pull request vào `main` theo từng phần nhỏ. Ghi rõ thay đổi, cách chạy thử, kết quả mong đợi và thay đổi định dạng dữ liệu nếu có.
@@ -134,7 +179,9 @@ Nếu thay đổi tên trường hoặc kiểu dữ liệu, cập nhật ví d�
 
 **Bảo vệ dữ liệu.** Chỉ dùng dữ liệu được phép xử lý. Không commit API key, tệp bắt gói thô hoặc thông tin nhận diện mạng thật. Ẩn danh dữ liệu mẫu trước khi chia sẻ. Nếu bổ sung Gemini, mặc định giữ dữ liệu cục bộ và cho người dùng xem nội dung đã ẩn danh trước khi gửi.
 
-## 7. Kiểm tra trước khi bảo vệ
+<a name="review"></a>
+
+## 🎓 8. Kiểm tra trước khi bảo vệ
 
 - [ ] Cài được trên máy mới theo README và chạy được khi không có API key.
 - [ ] Demo được một mạng thiếu thông tin và giải thích vì sao chưa thể kết luận an toàn.
