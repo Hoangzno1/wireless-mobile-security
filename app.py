@@ -1,0 +1,29 @@
+﻿import streamlit as st
+
+from ui.tab_live_scanner import render_live_scanner_tab
+from ui.tab_traffic_analyzer import render_traffic_analyzer_tab
+from ui.tab_security_advisor import render_security_advisor_tab
+from ui.tab_model_evaluation import render_model_evaluation_tab
+
+st.set_page_config(
+    page_title="WiFi Security Analyzer",
+    page_icon="🛡️",
+    layout="wide",
+)
+st.title("🛡️ WiFi Security Analyzer")
+st.caption("Quét cấu hình WiFi, phân tích lưu lượng CSV và tạo khuyến nghị bảo mật.")
+
+tabs = st.tabs([
+    "📡 WiFi Scanner",
+    "📊 Traffic Analyzer",
+    "💬 Security Advisor",
+    "📈 Model Evaluation",
+])
+with tabs[0]:
+    render_live_scanner_tab()
+with tabs[1]:
+    render_traffic_analyzer_tab()
+with tabs[2]:
+    render_security_advisor_tab()
+with tabs[3]:
+    render_model_evaluation_tab()
