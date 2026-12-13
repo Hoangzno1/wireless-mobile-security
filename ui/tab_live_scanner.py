@@ -47,10 +47,10 @@ def _store_result_in_session(evaluation: Dict[str, Any], scan_mode: str) -> None
 def _render_evil_twin_alerts(alerts: List[Dict[str, Any]]) -> None:
     """Hiển thị khu vực cảnh báo Access Point giả mạo (Evil Twin)."""
     if not alerts:
-        st.success("✅ Không phát hiện dấu hiệu Access Point giả mạo (Evil Twin / Rogue AP).")
+        st.info("Không có cảnh báo Evil Twin từ các AP đủ dữ liệu để so sánh.")
         return
 
-    st.error(f"🚨 PHÁT HIỆN {len(alerts)} CẢNH BÁO EVIL TWIN / ROGUE AP!")
+    st.error(f"🚨 {len(alerts)} cảnh báo nghi ngờ Evil Twin cần xác minh")
     for idx, alert in enumerate(alerts, start=1):
         with st.expander(
             f"⚠️ Cảnh báo #{idx}: SSID '{alert['ssid']}' — Nghi ngờ BSSID {alert['suspected_bssid']} "
@@ -59,7 +59,7 @@ def _render_evil_twin_alerts(alerts: List[Dict[str, Any]]) -> None:
         ):
             col1, col2 = st.columns(2)
             with col1:
-                st.markdown(f"**AP hợp lệ tham chiếu:** `{alert['legitimate_bssid']}`")
+                st.markdown(f"**AP tham chiếu (chưa xác minh):** `{alert['legitimate_bssid']}`")
                 st.markdown(f"- Bảo mật: `{alert['legitimate_security']}`")
                 st.markdown(f"- Tín hiệu: `{alert['legitimate_signal']}%`")
             with col2:
@@ -86,8 +86,8 @@ def _render_risk_table(scored_networks: List[Dict[str, Any]]) -> None:
     with filter_col2:
         selected_grades = st.multiselect(
             "Lọc theo xếp hạng",
-            options=["A", "B", "C", "D", "F"],
-            default=["A", "B", "C", "D", "F"],
+            options=["A", "B", "C", "D", "F", "N/A"],
+            default=["A", "B", "C", "D", "F", "N/A"],
             key="live_scanner_grade_filter",
         )
 
@@ -115,7 +115,7 @@ def _render_risk_table(scored_networks: List[Dict[str, Any]]) -> None:
                 "Điểm": item["score"],
                 "Hạng": item["grade"],
                 "Mức rủi ro": item["risk_label"],
-                "Evil Twin": "🚨 Nghi ngờ" if item["is_evil_twin_suspect"] else "Bình thường",
+                "Evil Twin": "🚨 Nghi ngờ" if item["is_evil_twin_suspect"] else "Không có cảnh báo",
                 "Xác thực": item["authentication"],
                 "Mã hóa": item["encryption"],
                 "802.11w PMF": item["pmf_status"],
@@ -128,7 +128,7 @@ def _render_risk_table(scored_networks: List[Dict[str, Any]]) -> None:
     df = pd.DataFrame(rows)
     st.dataframe(
         df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "Điểm": st.column_config.ProgressColumn(
@@ -152,7 +152,7 @@ def _render_ap_detail_inspector(scored_networks: List[Dict[str, Any]]) -> None:
     st.subheader("🔎 Chi tiết chấm điểm & Khuyến nghị theo Access Point")
 
     options = {
-        f"[{item['grade']} - {item['score']}/100] {item['ssid']} ({item['bssid']})": item
+        f"[{item['grade']} - {item['risk_label']}] {item['ssid']} ({item['bssid']})": item
         for item in scored_networks
     }
     selected_label = st.selectbox(
@@ -163,13 +163,26 @@ def _render_ap_detail_inspector(scored_networks: List[Dict[str, Any]]) -> None:
     ap = options[selected_label]
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Xác thực (max 50)", f"{ap['auth_score']} / 50", ap["authentication"])
-    c2.metric("Mã hóa (max 30)", f"{ap['encryption_score']} / 30", ap["encryption"])
-    c3.metric("802.11w PMF (max 10)", f"{ap['pmf_score']} / 10", ap["pmf_status"])
-    c4.metric("WPS (max 10)", f"{ap['wps_score']} / 10", ap["wps_status"])
+    labels = {"observed": "Quan sát", "inferred": "Suy luận",
+              "unknown": "Chưa xác định", "simulated": "Mô phỏng"}
+    for col, name, key, points, limit in (
+        (c1, "Xác thực", "authentication", "auth_score", 50),
+        (c2, "Mã hóa", "encryption", "encryption_score", 30),
+        (c3, "PMF", "pmf_status", "pmf_score", 10),
+        (c4, "WPS", "wps_status", "wps_score", 10),
+    ):
+        origin = ap["evidence"][key]
+        value = "—" if origin == "unknown" else ap[key]
+        col.metric(name, value)
+        credit = f"{ap[points]}/{limit}" if ap["score"] is not None else "—"
+        col.caption(f"{labels[origin]} · {credit}")
+    if ap["score"] is None:
+        st.warning("Chưa đủ dữ liệu để xếp hạng.")
+    else:
+        st.caption(f"Điểm cấu hình: {ap['score']}/100 · Hạng {ap['grade']}")
 
     if ap["penalty"] > 0:
-        st.error(f"Điểm phạt Evil Twin: **-{ap['penalty']} điểm** (Giới hạn xếp hạng F — Nguy hiểm).")
+        st.error(f"Điểm phạt do nghi ngờ Evil Twin: **-{ap['penalty']} điểm** (Giới hạn xếp hạng F — Nguy hiểm).")
 
     col_left, col_right = st.columns(2)
     with col_left:
@@ -227,9 +240,10 @@ def render_live_scanner_tab() -> None:
             if scan_mode == "Quét trực tiếp (Windows netsh)"
             else "▶️ Chạy mô phỏng"
         )
-        run_clicked = st.button(btn_label, type="primary", use_container_width=True)
+        run_clicked = st.button(btn_label, type="primary", width="stretch")
 
     if run_clicked:
+        st.session_state.pop(SESSION_RESULT_KEY, None)
         with st.spinner("Đang thu thập dữ liệu WiFi và phân tích bảo mật 802.11..."):
             if scan_mode == "Quét trực tiếp (Windows netsh)":
                 networks, error_msg = scan_wifi_windows()
@@ -256,9 +270,17 @@ def render_live_scanner_tab() -> None:
     # 1. Thẻ chỉ số tổng quan
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Tổng số AP", summary["total_aps"])
-    m2.metric("Điểm an toàn TB", f"{summary['average_score']} / 100")
+    average = summary["average_score"]
+    m2.metric("Điểm TB (AP đã xếp hạng)", "—" if average is None else f"{average} / 100")
     m3.metric("AP rủi ro cao (D/F)", summary["high_risk_count"])
     m4.metric("Cảnh báo Evil Twin", summary["evil_twin_count"])
+
+    if result["scan_mode"].startswith("simulation:"):
+        st.info("Dữ liệu mô phỏng · Kết quả chỉ dùng để kiểm thử.")
+    st.caption(f"Đã xếp hạng: {summary['rated_count']} · Chưa đủ dữ liệu: {summary['unrated_count']}")
+    if not result["scored_networks"]:
+        st.info("Không có AP để đánh giá.")
+        return
 
     # 2. Cảnh báo Evil Twin
     _render_evil_twin_alerts(result["evil_twin_alerts"])
