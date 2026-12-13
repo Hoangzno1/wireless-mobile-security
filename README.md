@@ -63,8 +63,8 @@ Mở PowerShell tại thư mục gốc của dự án. Dùng Python 3.11 hoặc 
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install streamlit pandas
-.\.venv\Scripts\python.exe -m streamlit run ui/tab_live_scanner.py
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
 Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
@@ -114,11 +114,14 @@ for key in SIMULATED_SCENARIOS:
 
 ### 🖥️ Sơn — Tích hợp ứng dụng và báo cáo
 
-- [ ] Tạo `app.py`, `requirements.txt` và ghép Tab 1 qua `render_live_scanner_tab()`. Kiểm tra cài đặt từ môi trường Python trống.
-- [ ] Tab 2 đọc CSV, kiểm tra cột, hiển thị kết quả theo thời gian. Báo rõ khi thiếu mô hình, tệp rỗng hoặc sai định dạng.
-- [ ] Tab 3 tổng hợp phát hiện, giải thích căn cứ và xuất báo cáo Markdown. Cho phép xuất riêng kết quả quét khi chưa có dữ liệu lưu lượng.
-- [ ] Tab 4 hiển thị số liệu thực nghiệm do Phúc bàn giao, kèm phiên bản mô hình và tập đánh giá.
-- [ ] Kiểm tra thao tác đổi tệp và quét lại để tránh hiển thị kết quả cũ sau khi lần xử lý mới thất bại.
+- [x] Tạo `app.py`, `requirements.txt` và ghép Tab 1 qua `render_live_scanner_tab()`.
+- [x] Tab 2 nhận CSV, kiểm tra schema/giá trị, xem trước dữ liệu và hiển thị dự đoán theo thời gian qua adapter `ai_engine.predictor.predict_windows()`. Báo lỗi khi thiếu mô hình, tệp rỗng hoặc sai định dạng.
+- [x] Tab 3 tổng hợp phát hiện, giải thích căn cứ và xuất báo cáo Markdown; vẫn xuất được kết quả quét khi chưa có dữ liệu lưu lượng.
+- [x] Tab 4 hiển thị số liệu, phiên bản mô hình, tập đánh giá và ma trận nhầm lẫn khi có payload đánh giá.
+- [x] Xóa kết quả cũ khi đổi CSV, CSV không hợp lệ hoặc dự đoán thất bại.
+- [ ] Chạy kiểm tra cài đặt từ môi trường Python trống và kiểm tra thủ công toàn bộ luồng trên máy khác.
+
+**Ghi chú bàn giao:** Tab 2 cần Phúc cung cấp `ai_engine.predictor.predict_windows(features_df)`; Tab 4 cần Phúc cung cấp số liệu đánh giá. Các tab hiển thị trạng thái phù hợp khi những dữ liệu này chưa có. Chưa chạy xác minh ứng dụng trong môi trường Python mới.
 
 <a name="integration"></a>
 
