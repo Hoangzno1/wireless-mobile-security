@@ -1,0 +1,123 @@
+{
+  "model_name": "Logistic Regression",
+  "model_version": "logistic_regression-80211-win1s-v1.0",
+  "feature_schema_version": "80211-win1s-v1",
+  "evaluation_split": "Group Split theo session_id — Held-out Test: 6 phiên / 124 cửa sổ (104 Normal, 20 Anomalous); Train: 12 phiên / 696 cửa sổ (568 Normal, 128 Anomalous)",
+  "selection_criterion": "Chọn mô hình theo Macro F1 cao nhất trên StratifiedGroupKFold (4-fold) của tập Train",
+  "precision_anomalous": 1.0,
+  "recall_anomalous": 0.9,
+  "macro_f1": 0.9689,
+  "false_alarm_rate": 0.0,
+  "class_labels": [
+    "Normal",
+    "Anomalous"
+  ],
+  "confusion_matrix": [
+    [
+      104,
+      0
+    ],
+    [
+      2,
+      18
+    ]
+  ],
+  "models": [
+    {
+      "model": "Logistic Regression",
+      "train_cv_macro_f1": 0.9612,
+      "precision_anomalous": 1.0,
+      "recall_anomalous": 0.9,
+      "macro_f1": 0.9689,
+      "false_alarm_rate": 0.0
+    },
+    {
+      "model": "Decision Tree",
+      "train_cv_macro_f1": 0.6847,
+      "precision_anomalous": 0.7692,
+      "recall_anomalous": 1.0,
+      "macro_f1": 0.9199,
+      "false_alarm_rate": 0.0577
+    },
+    {
+      "model": "Random Forest",
+      "train_cv_macro_f1": 0.6261,
+      "precision_anomalous": 0.9474,
+      "recall_anomalous": 0.9,
+      "macro_f1": 0.9544,
+      "false_alarm_rate": 0.0096
+    }
+  ],
+  "feature_importances": {
+    "packet_rate": 0.4642,
+    "deauth_ratio": 0.2362,
+    "rssi_std_dbm": 0.069,
+    "eapol_ratio": 0.0608,
+    "retry_ratio": 0.0485,
+    "beacon_ratio": 0.0431,
+    "seq_num_gap_avg": 0.0379,
+    "unique_bssid_count": 0.0234,
+    "arp_ratio": 0.0168
+  },
+  "train_sessions": [
+    "sess_01_ws_nokia_wpa",
+    "sess_03_ws_mesh_arp",
+    "sess_05_ws_wpa2_5g",
+    "sess_06_ws_http_11n",
+    "sess_08_ac_80211n_wpa2",
+    "sess_09_ac_wpa_handshake",
+    "sess_10_ac_wpa3_sae",
+    "sess_11_ac_wep_ptw_flood",
+    "sess_13_ac_deauth_pmkid",
+    "sess_14_ac_eapol_retry",
+    "sess_15_ac_wpa_forced_hs",
+    "sess_18_mit_deauth_believe"
+  ],
+  "test_sessions": [
+    "sess_02_ws_wpa_data",
+    "sess_04_ws_eap_tls",
+    "sess_07_ac_wds_bridge",
+    "sess_12_ac_wep_ptw_burst",
+    "sess_16_ac_wpa2_forced_hs",
+    "sess_17_mit_deauth_s4ntrx"
+  ],
+  "misclassified_test_windows": [
+    {
+      "session_id": "sess_16_ac_wpa2_forced_hs",
+      "window_start": "2026-01-01T15:00:00Z",
+      "true_label": "Anomalous",
+      "predicted_label": "Normal",
+      "anomalous_probability": 0.0707,
+      "features": {
+        "packet_rate": 39.0,
+        "deauth_ratio": 0.0769,
+        "beacon_ratio": 0.2821,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.0,
+        "rssi_std_dbm": 0.0,
+        "seq_num_gap_avg": 413.0,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "sess_16_ac_wpa2_forced_hs",
+      "window_start": "2026-01-01T15:00:01Z",
+      "true_label": "Anomalous",
+      "predicted_label": "Normal",
+      "anomalous_probability": 0.0573,
+      "features": {
+        "packet_rate": 56.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.1786,
+        "eapol_ratio": 0.1429,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.0,
+        "rssi_std_dbm": 0.0,
+        "seq_num_gap_avg": 265.0811,
+        "unique_bssid_count": 1.0
+      }
+    }
+  ],
+  "reproduce_command": "python ml_pipeline/train_model.py"
+}

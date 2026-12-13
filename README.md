@@ -27,7 +27,7 @@
 | STT | Thành viên | MSSV | Phụ trách | Bàn giao đầu tiên |
 |:---:|---|:---:|---|---|
 | 1 | **Trần Phạm Đình Hoàng** | 24162036 | Quét WiFi, bộ luật, Tab 1 | Kết quả quét mẫu và kiểm thử dữ liệu thiếu |
-| 2 | **Nguyễn Song Hoàng Phúc** | Cần bổ sung | Dữ liệu, huấn luyện, đánh giá mô hình | CSV mẫu, mô tả cột và cách chia tập |
+| 2 | **Nguyễn Song Hoàng Phúc** | 24162096 | Dữ liệu, huấn luyện, đánh giá mô hình | CSV mẫu, mô tả cột và cách chia tập |
 | 3 | **Nguyễn Đình Thanh Sơn** | Cần bổ sung | Tích hợp Streamlit, tư vấn, báo cáo | Khung ứng dụng đọc được kết quả mẫu của hai phần |
 
 <a name="features"></a>
@@ -37,9 +37,9 @@
 | Phân hệ | Chức năng | Trạng thái |
 |---|---|---|
 | 📡 **Tab 1 · Live WiFi Scanner** | Quét AP, chấm điểm 0–100, cảnh báo nghi ngờ Evil Twin | 🟢 Đã có bản chạy thử |
-| 📊 **Tab 2 · AI Traffic Analyzer** | Phân loại lưu lượng từ CSV theo từng cửa sổ thời gian | 🟡 Dự kiến |
-| 💬 **Tab 3 · Security Advisor** | Giải thích phát hiện, đề xuất khắc phục và xuất báo cáo Markdown | 🟡 Dự kiến |
-| 📈 **Tab 4 · Model Evaluation** | So sánh mô hình và xem ma trận nhầm lẫn | 🟡 Dự kiến |
+| 📊 **Tab 2 · AI Traffic Analyzer** | Phân loại lưu lượng từ CSV theo từng cửa sổ thời gian | 🟢 Đã tích hợp predictor |
+| 💬 **Tab 3 · Security Advisor** | Giải thích phát hiện, đề xuất khắc phục và xuất báo cáo Markdown | 🟢 Đã có bản chạy thử |
+| 📈 **Tab 4 · Model Evaluation** | So sánh mô hình và xem ma trận nhầm lẫn | 🟢 Đã có số liệu đánh giá |
 
 ### Mục tiêu bản demo đầu tiên
 
@@ -106,11 +106,11 @@ for key in SIMULATED_SCENARIOS:
 
 ### 🧠 Phúc — Phân tích lưu lượng bằng học máy
 
-- [ ] Khảo sát AWID hoặc bộ dữ liệu phù hợp. Ghi nguồn, phiên bản, quyền sử dụng, phân bố nhãn và mã phiên thu thập vào `data/README.md`.
-- [ ] Đối chiếu dữ liệu thực với các đặc trưng dự kiến ở mục 4. Gửi Sơn một CSV hợp lệ và một CSV thiếu cột để kiểm tra giao diện.
-- [ ] Chia tập theo phiên thu thập trước khi học các phép biến đổi dữ liệu. Chỉ dùng tập huấn luyện để khớp các bước tiền xử lý. Giữ tập kiểm thử riêng đến lần đánh giá cuối.
-- [ ] So sánh Logistic Regression, Decision Tree và Random Forest trên cùng cách chia tập. Ghi Precision, Recall của lớp bất thường, Macro F1, tỷ lệ báo động giả và ma trận nhầm lẫn.
-- [ ] Bàn giao hàm dự đoán, mô hình, phiên bản đặc trưng, số liệu đánh giá và lệnh tái lập thí nghiệm. Dữ liệu mô phỏng chỉ phục vụ kiểm thử và demo.
+- [x] Khảo sát AWID và bộ dữ liệu gói tin 802.11 giấy phép mở (GPL-2.0 / MIT). Ghi nguồn, phiên bản, quyền sử dụng, phân bố nhãn và 18 mã phiên thu thập vào [`data/README.md`](data/README.md).
+- [x] Đối chiếu dữ liệu thực với 9 đặc trưng trong [`ai_engine/feature_schema.py`](ai_engine/feature_schema.py). Bàn giao CSV hợp lệ ([`data/samples/sample_valid_traffic.csv`](data/samples/sample_valid_traffic.csv), [`data/samples/test_heldout_sessions.csv`](data/samples/test_heldout_sessions.csv)), CSV thiếu cột ([`data/samples/sample_missing_columns.csv`](data/samples/sample_missing_columns.csv)) và đặc tả [`data/samples/SCHEMA_HANDOVER.md`](data/samples/SCHEMA_HANDOVER.md).
+- [x] Chia tập theo phiên thu thập (`12` phiên Train / `6` phiên Held-out Test hoàn toàn tách biệt) trước khi học `StandardScaler`. Giữ tập kiểm thử riêng đến lần đánh giá cuối.
+- [x] So sánh Logistic Regression, Decision Tree và Random Forest trên cùng cách chia tập trong [`ml_pipeline/train_model.py`](ml_pipeline/train_model.py); xuất Precision, Recall lớp bất thường, Macro F1, tỷ lệ báo động giả và ma trận nhầm lẫn vào [`ai_engine/evaluation.json`](ai_engine/evaluation.json).
+- [x] Bàn giao [`ai_engine/predictor.py`](ai_engine/predictor.py) (`predict_windows`), artifact mô hình, bộ kiểm thử [`tests/test_tv2.py`](tests/test_tv2.py) và lệnh tái lập thí nghiệm (`python ml_pipeline/train_model.py`).
 
 ### 🖥️ Sơn — Tích hợp ứng dụng và báo cáo
 
