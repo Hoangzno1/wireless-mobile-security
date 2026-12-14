@@ -84,7 +84,7 @@ def parse_netsh_output(raw_output: str) -> List[WiFiNetwork]:
             return
         auth_norm = normalize_auth(current_auth)
         enc_norm = normalize_encryption(current_enc)
-        pmf_norm = normalize_pmf(None, auth_norm)
+        pmf_norm = "Unknown"
         wps_norm = normalize_wps(None)
 
         sig_pct = int(current_bssid_data.get("signal_percent", 0))
@@ -413,6 +413,11 @@ SIMULATED_SCENARIOS: Dict[str, Dict[str, Any]] = {
             },
         ],
     },
+    "missing_data": {
+        "name": "Thiếu dữ liệu bảo mật",
+        "description": "Một AP thiếu thông tin xác thực và mã hóa. Không thể xếp hạng.",
+        "networks": [{"ssid": "Lab-Unknown", "bssid": "02:00:00:00:00:01", "channel": 6}],
+    },
 }
 
 
@@ -428,7 +433,7 @@ def load_simulated_networks(scenario_key: str = "mixed_campus") -> List[WiFiNetw
     for item in scenario["networks"]:
         auth_norm = normalize_auth(item.get("authentication"))
         enc_norm = normalize_encryption(item.get("encryption"))
-        pmf_norm = normalize_pmf(item.get("pmf_status"), auth_norm)
+        pmf_norm = normalize_pmf(item.get("pmf_status"))
         wps_norm = normalize_wps(item.get("wps_status"))
         sig_pct = int(item.get("signal_percent", 50))
         ch = int(item.get("channel", 0))

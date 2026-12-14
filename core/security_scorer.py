@@ -70,8 +70,8 @@ class ScoredNetwork:
     wps_status: str
     source: str
 
-    score: int
-    base_score: int
+    score: Optional[int]
+    base_score: Optional[int]
     auth_score: int
     encryption_score: int
     pmf_score: int
@@ -83,6 +83,7 @@ class ScoredNetwork:
     risk_label: str
     color: str
 
+    evidence: Dict[str, str]
     is_evil_twin_suspect: bool = False
     evil_twin_reason: str = ""
     findings: List[str] = field(default_factory=list)
@@ -116,7 +117,8 @@ def detect_evil_twins(networks: List[WiFiNetwork]) -> List[EvilTwinAlert]:
         ssid_clean = (net.ssid or "").strip()
         if not ssid_clean or ssid_clean == "<Hidden SSID>":
             continue
-        grouped[ssid_clean].append(net)
+        if net.bssid and min(_security_rank_tuple(net)) >= 0:
+            grouped[ssid_clean].append(net)
 
     alerts: List[EvilTwinAlert] = []
     for ssid, aps in grouped.items():
@@ -173,7 +175,7 @@ def detect_evil_twins(networks: List[WiFiNetwork]) -> List[EvilTwinAlert]:
             if signal_anomaly:
                 reason_parts.append(
                     f"Cường độ tín hiệu cao bất thường ({ap.signal_percent}% so với {best_ap.signal_percent}%), "
-                    "dấu hiệu đặc trưng của Rogue AP đặt gần nạn nhân."
+                    "chênh lệch này cũng có thể do vị trí đo."
                 )
 
             alerts.append(
@@ -187,7 +189,7 @@ def detect_evil_twins(networks: List[WiFiNetwork]) -> List[EvilTwinAlert]:
                     legitimate_signal=best_ap.signal_percent,
                     signal_anomaly=signal_anomaly,
                     severity=severity,
-                    reason=" ".join(reason_parts),
+                    reason=" ".join(reason_parts) + " Cần xác minh với quản trị viên.",
                 )
             )
 
@@ -203,6 +205,14 @@ def score_network(
     enc_norm = normalize_encryption(network.encryption)
     pmf_norm = normalize_pmf(network.pmf_status, auth_norm)
     wps_norm = normalize_wps(network.wps_status)
+
+    supplied = "simulated" if network.source == "simulation" else "observed"
+    values = dict(authentication=auth_norm, encryption=enc_norm, pmf_status=pmf_norm, wps_status=wps_norm)
+    evidence = {k: "unknown" if v == "Unknown" else supplied for k, v in values.items()}
+    if normalize_pmf(network.pmf_status) == "Unknown" and pmf_norm != "Unknown":
+        evidence["pmf_status"] = "inferred"
+    missing = [label for key, label in (("authentication", "xác thực"), ("encryption", "mã hóa"))
+               if evidence[key] == "unknown"]
 
     auth_score = AUTH_SCORES.get(auth_norm, AUTH_SCORES["Unknown"])
     encryption_score = ENCRYPTION_SCORES.get(enc_norm, ENCRYPTION_SCORES["Unknown"])
@@ -249,7 +259,7 @@ def score_network(
     if evil_twin_alert is not None:
         penalty = EVIL_TWIN_PENALTY
         evil_twin_reason = evil_twin_alert.reason
-        findings.insert(0, f"[EVIL TWIN] {evil_twin_alert.reason}")
+        findings.insert(0, f"[Nghi ngờ Evil Twin] {evil_twin_alert.reason}")
         recommendations.insert(0, evil_twin_alert.recommendation)
 
     final_score = max(0, min(100, base_score - penalty))
@@ -260,9 +270,21 @@ def score_network(
     grade_info = get_grade_info(final_score)
 
     # Khử trùng lặp khuyến nghị nhưng vẫn giữ thứ tự ưu tiên
+    if missing:
+        final_score = base_score = None
+        grade_info = dict(grade="N/A", risk_level="InsufficientData",
+                          risk_label="Chưa đủ dữ liệu", color="#64748b")
+        findings.insert(0, "Chưa đủ dữ liệu để xếp hạng. Thiếu " + " và ".join(missing) + ".")
+        recommendations.append("Kiểm tra lại thông tin xác thực và mã hóa của AP.")
+    uncertain = [name for key, name in (("pmf_status", "PMF"), ("wps_status", "WPS"))
+                 if evidence[key] in {"inferred", "unknown"}]
+    if uncertain:
+        fields = ", ".join(uncertain)
+        findings.append(f"Chưa xác minh trực tiếp {fields}.")
+        recommendations.append(f"Đối chiếu {fields} trong cấu hình của AP.")
     unique_recs = list(dict.fromkeys(recommendations))
     if not findings:
-        findings.append("Cấu hình bảo mật tốt, tuân thủ các khuyến nghị chuẩn IEEE 802.11 hiện đại.")
+        findings.append("Chưa ghi nhận cảnh báo theo các tiêu chí đã kiểm tra.")
 
     return ScoredNetwork(
         ssid=network.ssid,
@@ -277,6 +299,7 @@ def score_network(
         pmf_status=pmf_norm,
         wps_status=wps_norm,
         source=network.source,
+        evidence=evidence,
         score=final_score,
         base_score=base_score,
         auth_score=auth_score,
@@ -311,11 +334,11 @@ def evaluate_networks(networks: List[WiFiNetwork]) -> Dict[str, Any]:
 
     scored: List[ScoredNetwork] = []
     for net in networks:
-        matched_alert = alert_map.get((net.ssid, net.bssid.lower()))
+        matched_alert = alert_map.get(((net.ssid or "").strip(), (net.bssid or "").lower()))
         scored.append(score_network(net, matched_alert))
 
     # Sắp xếp: Evil Twin lên đầu -> điểm tăng dần (nguy hiểm nhất trước) -> tín hiệu giảm dần
-    scored.sort(key=lambda item: (not item.is_evil_twin_suspect, item.score, -item.signal_percent))
+    scored.sort(key=lambda item: (not item.is_evil_twin_suspect, item.score if item.score is not None else 101, -item.signal_percent))
 
     grade_dist = {"A": 0, "B": 0, "C": 0, "D": 0, "F": 0}
     for item in scored:
@@ -323,12 +346,15 @@ def evaluate_networks(networks: List[WiFiNetwork]) -> Dict[str, Any]:
             grade_dist[item.grade] += 1
 
     total = len(scored)
-    avg_score = round(sum(item.score for item in scored) / total, 1) if total > 0 else 0.0
+    scores = [item.score for item in scored if item.score is not None]
+    avg_score = round(sum(scores) / len(scores), 1) if scores else None
     high_risk_count = sum(1 for item in scored if item.grade in {"D", "F"})
     safe_count = sum(1 for item in scored if item.grade in {"A", "B"})
 
     summary = {
         "total_aps": total,
+        "rated_count": len(scores),
+        "unrated_count": total - len(scores),
         "average_score": avg_score,
         "evil_twin_count": len(alerts),
         "high_risk_count": high_risk_count,

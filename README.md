@@ -18,7 +18,7 @@
 Ứng dụng giúp người dùng kiểm tra cấu hình điểm truy cập WiFi (AP), nhận diện dấu hiệu bất thường trong lưu lượng và chọn biện pháp khắc phục dựa trên kết quả phân tích.
 
 > [!NOTE]
-> **Có thể chạy trọn luồng 4 Tab ngoại tuyến (không cần API key):** Tab 1 quét WiFi hoặc chạy 3 kịch bản mô phỏng; Tab 2 phân tích CSV lưu lượng bằng mô hình học máy đã huấn luyện; Tab 3 tổng hợp khuyến nghị & xuất báo cáo Markdown; Tab 4 hiển thị số liệu so sánh mô hình và ma trận nhầm lẫn.
+> **Có thể chạy trọn luồng 4 Tab ngoại tuyến (không cần API key):** Tab 1 quét WiFi trên Windows hoặc thử bốn kịch bản mô phỏng; Tab 2 phân tích CSV lưu lượng bằng mô hình học máy đã huấn luyện; Tab 3 tổng hợp khuyến nghị & xuất báo cáo Markdown; Tab 4 hiển thị số liệu so sánh mô hình và ma trận nhầm lẫn.
 
 <a name="team"></a>
 
@@ -69,9 +69,9 @@ python -m venv .venv
 
 Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
 
-### Kiểm tra ba kịch bản mô phỏng
+### Kiểm tra bốn kịch bản mô phỏng
 
-Nếu chưa cài giao diện, có thể chạy riêng ba kịch bản bằng Python từ thư mục gốc.
+Nếu chưa cài giao diện, có thể chạy riêng bốn kịch bản bằng Python từ thư mục gốc.
 
 ```powershell
 @"
@@ -89,18 +89,9 @@ for key in SIMULATED_SCENARIOS:
 | `mixed_campus` | 6 | 45,5 | 1 |
 | `evil_twin_attack` | 4 | 45,5 | 2 |
 | `secure_enterprise` | 3 | 95,7 | 0 |
+| `missing_data` | 1 | — | 0 |
 
 Đây là kết quả tham chiếu của bộ luật hiện tại trên dữ liệu mô phỏng. Khi thay đổi trọng số, hãy giải thích chênh lệch trong pull request. Bảng này không đo độ chính xác của mô hình học máy.
-
-### Tái lập huấn luyện mô hình học máy & chạy kiểm thử tự động
-
-Bộ mô hình và tệp đánh giá (`ai_engine/artifacts/traffic_model.joblib`, `ai_engine/evaluation.json`) đã được đóng gói sẵn để ứng dụng chạy ngay. Để tự huấn luyện lại từ tập dữ liệu 820 cửa sổ (`data/datasets/wifi_80211_windows.csv`), trích xuất CSV từ tệp `.pcap` mới hoặc chạy kiểm thử:
-
-```bash
-python ml_pipeline/train_model.py
-python -m unittest tests/test_tv2.py
-python -m core.pcap_extractor <duong_dan_file.pcap> -o data/samples/custom_windows.csv --session-id demo_01
-```
 
 <a name="tasks"></a>
 
@@ -109,10 +100,16 @@ python -m core.pcap_extractor <duong_dan_file.pcap> -o data/samples/custom_windo
 ### 📡 Hoàng — Đánh giá cấu hình WiFi
 
 - [x] Xây dựng [bộ luật](config/security_rules.py), [bộ quét](core/wifi_scanner.py), [bộ chấm điểm](core/security_scorer.py) và [Tab 1](ui/tab_live_scanner.py).
-- [ ] Sửa trường hợp xác thực và mã hóa đều là `Unknown` nhưng chương trình vẫn nhận xét “Cấu hình bảo mật tốt”. Trả về “Chưa đủ dữ liệu” và loại các AP chưa thể xếp hạng khỏi thống kê AP an toàn.
-- [ ] Phân biệt giá trị quan sát được, suy luận và chưa xác định cho từng tiêu chí. Ghi rõ nguồn mô phỏng ở cấp lần quét. Hiện PMF có thể được suy luận từ chuẩn xác thực, còn WPS có thể chưa xác định.
-- [ ] Ghi căn cứ của từng trọng số, mức phạt và ngưỡng xếp hạng vào `docs/scoring_methodology.md`. Thang điểm 0–100 do nhóm thiết kế.
-- [ ] Viết kiểm thử cho dữ liệu rỗng, thiếu trường, hai AP hợp lệ cùng SSID và các kịch bản mô phỏng. Cảnh báo nghi ngờ Evil Twin cần nêu lý do và yêu cầu xác minh.
+- [x] Khi thiếu xác thực hoặc mã hóa, bỏ qua việc chấm điểm. Trả về “Chưa đủ dữ liệu” và loại các AP chưa thể xếp hạng khỏi thống kê AP an toàn.
+- [x] Phân biệt giá trị quan sát được, suy luận và chưa xác định cho từng tiêu chí. Ghi rõ nguồn mô phỏng ở cấp lần quét. Hiện PMF có thể được suy luận từ chuẩn xác thực, còn WPS có thể chưa xác định.
+- [x] Ghi căn cứ của từng trọng số, mức phạt và ngưỡng xếp hạng vào `docs/scoring_methodology.md`. Thang điểm 0–100 do nhóm thiết kế.
+- [x] Viết kiểm thử cho dữ liệu rỗng, thiếu trường, hai AP hợp lệ cùng SSID và các kịch bản mô phỏng. Cảnh báo nghi ngờ Evil Twin cần nêu lý do và yêu cầu xác minh.
+
+**Bàn giao TV1** · [Quy tắc chấm điểm](docs/scoring_methodology.md) · [Kiểm thử](tests/test_tv1.py)
+
+Chạy `python -m unittest discover -s tests -v` tại thư mục gốc. Trên Tab 1, chọn **Thiếu dữ liệu bảo mật** để kiểm tra trạng thái chưa xếp hạng.
+
+Khi tích hợp, đọc nguồn từng tiêu chí trong `scored_networks[i].evidence`. AP hạng `N/A` có `score` và `base_score` bằng `null` khi xuất JSON. Dùng `summary.rated_count` và `summary.unrated_count` để hiển thị số lượng. Nếu không AP nào được xếp hạng, `summary.average_score` cũng bằng `null`.
 
 ### 🧠 Phúc — Phân tích lưu lượng bằng học máy
 
@@ -121,6 +118,10 @@ python -m core.pcap_extractor <duong_dan_file.pcap> -o data/samples/custom_windo
 - [x] Chia tập theo phiên thu thập (`12` phiên Train / `6` phiên Held-out Test hoàn toàn tách biệt) trước khi học `StandardScaler`. Giữ tập kiểm thử riêng đến lần đánh giá cuối.
 - [x] So sánh Logistic Regression, Decision Tree và Random Forest trên cùng cách chia tập trong [`ml_pipeline/train_model.py`](ml_pipeline/train_model.py); xuất Precision, Recall lớp bất thường, Macro F1, tỷ lệ báo động giả và ma trận nhầm lẫn vào [`ai_engine/evaluation.json`](ai_engine/evaluation.json).
 - [x] Bàn giao [`ai_engine/predictor.py`](ai_engine/predictor.py) (`predict_windows`), artifact mô hình, bộ kiểm thử [`tests/test_tv2.py`](tests/test_tv2.py) và lệnh tái lập thí nghiệm (`python ml_pipeline/train_model.py`).
+
+**Bàn giao TV2** · [Đặc tả dữ liệu](data/README.md) · [Hợp đồng CSV](data/samples/SCHEMA_HANDOVER.md) · [Kiểm thử](tests/test_tv2.py)
+
+Chạy `python ml_pipeline/train_model.py` để tái lập huấn luyện mô hình & số liệu đánh giá; chạy `python -m core.pcap_extractor <file.pcap> -o data/samples/custom_windows.csv --inspect-aps` để bóc tách trực tiếp từ tệp bắt gói `.pcap`/`.pcapng`/`.wcap`.
 
 ### 🖥️ Sơn — Tích hợp ứng dụng và báo cáo
 
@@ -131,7 +132,7 @@ python -m core.pcap_extractor <duong_dan_file.pcap> -o data/samples/custom_windo
 - [x] Xóa kết quả cũ khi đổi CSV, CSV không hợp lệ hoặc dự đoán thất bại.
 - [ ] Chạy kiểm tra cài đặt từ môi trường Python trống và kiểm tra thủ công toàn bộ luồng trên máy khác.
 
-**Ghi chú bàn giao:** Phân hệ học máy đã bàn giao đầy đủ `ai_engine.predictor.predict_windows(features_df)` cho Tab 2, `ai_engine/evaluation.json` cho Tab 4 và bộ tệp CSV kiểm thử trong `data/samples/`. Cần một thành viên khác chạy xác minh cài đặt mới trên máy Windows trước khi chốt bản bảo vệ.
+**Ghi chú bàn giao:** TV1 và TV2 đã bàn giao đủ code, dữ liệu mẫu, mô hình và số liệu đánh giá cho 4 Tab. Cần một thành viên khác chạy xác minh cài đặt từ môi trường Python mới trên máy khác trước khi chốt bảo vệ.
 
 <a name="integration"></a>
 

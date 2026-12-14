@@ -27,7 +27,7 @@ AUTH_SCORES: Dict[str, int] = {
     "WPA": 18,
     "WEP": 5,
     "Open": 0,
-    "Unknown": 10,
+    "Unknown": 0,
 }
 
 # Thứ bậc độ mạnh chuẩn xác thực (dùng để phát hiện hạ cấp bảo mật trong Evil Twin)
@@ -60,7 +60,7 @@ ENCRYPTION_SCORES: Dict[str, int] = {
     "TKIP": 10,
     "WEP": 2,
     "None": 0,
-    "Unknown": 8,
+    "Unknown": 0,
 }
 
 ENCRYPTION_STRENGTH_RANK: Dict[str, int] = {
@@ -139,8 +139,8 @@ SECURITY_RECOMMENDATIONS: Dict[str, str] = {
         "WPS đang bật: Tắt WPS trong trang quản trị Router để tránh tấn công dò mã PIN (Pixie Dust / Brute-force)."
     ),
     "EVIL_TWIN_SUSPECTED": (
-        "Cảnh báo Evil Twin: Phát hiện AP trùng tên SSID nhưng hạ cấp bảo mật. Tuyệt đối không kết nối, "
-        "kiểm tra địa chỉ MAC (BSSID) hợp lệ với quản trị mạng và bật 802.11w PMF / WPA3."
+        "Hãy xác minh cả hai BSSID với quản trị viên trước khi kết nối. "
+        "Các AP hợp lệ có thể đang chuyển đổi cấu hình."
     ),
 }
 
