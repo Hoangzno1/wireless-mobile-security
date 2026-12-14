@@ -22,3 +22,10 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Raw packet captures (do not commit raw PCAPs per data protection policy)
+data/raw_pcaps/
+*.pcap
+*.cap
+*.pcapng
+
