@@ -1,18 +1,28 @@
-"""Bộ trích xuất đặc trưng cửa sổ thời gian 1 giây từ tệp bắt gói IEEE 802.11 (.pcap/.cap).
+"""Bộ bóc tách gói tin thực tế (.pcap / .pcapng / .cap / .wcap) sang đặc trưng cửa sổ 1 giây & cấu hình AP.
 
-Tuân thủ đúng lược đồ 9 đặc trưng trong `ai_engine/feature_schema.py`:
-- Xử lý streaming bằng `Scapy PcapReader` để tiết kiệm bộ nhớ.
-- Xác định đúng địa chỉ BSSID theo cặp cờ `ToDS` / `FromDS` của chuẩn IEEE 802.11.
-- Tính khoảng nhảy `Sequence Number` 12-bit (modulo 4096) tách biệt cho từng MAC phát (`addr2`).
-- Ẩn danh mốc thời gian bắt đầu phiên về gốc chuẩn hóa UTC để không lộ thời điểm thu thập thực.
+Hỗ trợ thực chiến cả 2 chế độ bắt gói:
+1. **IEEE 802.11 Monitor Mode (`Dot11` / `RadioTap`)** — từ macOS *Wireless Diagnostics Sniffer*
+   (`/var/tmp/*.pcap`, `*.wcap`), Wireshark Monitor Mode hoặc Linux `airodump-ng`:
+   - Trích xuất đầy đủ 9 đặc trưng cửa sổ 1 giây (`packet_rate`, `deauth_ratio`, `beacon_ratio`,
+     `eapol_ratio`, `arp_ratio`, `retry_ratio`, `rssi_std_dbm`, `seq_num_gap_avg`, `unique_bssid_count`).
+   - Bóc tách byte-level thẻ **RSN IE (Tag 48)** và **WPS Vendor IE (Tag 221)** từ khung Beacon /
+     Probe Response để lấy chính xác chuẩn xác thực (`WPA3`, `WPA2`, `WPA`, `WEP`, `Open`),
+     mã hóa (`GCMP-256`, `CCMP/AES`, `TKIP`), **`802.11w PMF` (`Required`/`Capable`/`Disabled`)**
+     và **`WPS` (`Enabled`/`Disabled`)** mà lệnh quét OS (`netsh`) không đọc được.
+2. **Ethernet / Managed Mode (`Ether` — `tcpdump -i en0` / Wireshark chế độ thường)**:
+   - Không trả rỗng khi người dùng bắt gói trên card mạng chưa bật Monitor Mode; trích xuất
+     chính xác `packet_rate`, `arp_ratio`, `eapol_ratio` và gán `0.0` tường minh cho các trường
+     khung quản lý thuần 802.11 kèm cảnh báo chế độ bắt gói.
 """
 
 from __future__ import annotations
 
+import struct
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, BinaryIO, Dict, Iterable, List, Optional, Set, Tuple
 
 import numpy as np
 import pandas as pd
@@ -21,11 +31,13 @@ from scapy.layers.dot11 import (  # type: ignore[import-untyped]
     Dot11Beacon,
     Dot11Deauth,
     Dot11Disas,
+    Dot11Elt,
+    Dot11ProbeResp,
     RadioTap,
 )
 from scapy.layers.eap import EAPOL  # type: ignore[import-untyped]
-from scapy.layers.l2 import ARP  # type: ignore[import-untyped]
-from scapy.utils import PcapReader  # type: ignore[import-untyped]
+from scapy.layers.l2 import ARP, Ether  # type: ignore[import-untyped]
+from scapy.utils import PcapNgReader, PcapReader  # type: ignore[import-untyped]
 
 from ai_engine.feature_schema import (
     FEATURE_COLUMNS,
@@ -43,19 +55,68 @@ INVALID_MACS: Set[str] = {
 FC_TO_DS: int = 0x01
 FC_FROM_DS: int = 0x02
 FC_RETRY: int = 0x08
+FC_PROTECTED: int = 0x40
+
+PCAPNG_MAGIC: bytes = b"\x0a\x0d\x0d\x0a"
+
+CIPHER_SUITE_MAP: Dict[bytes, str] = {
+    b"\x00\x0f\xac\x01": "WEP",
+    b"\x00\x0f\xac\x02": "TKIP",
+    b"\x00\x0f\xac\x04": "CCMP/AES",
+    b"\x00\x0f\xac\x05": "WEP",
+    b"\x00\x0f\xac\x08": "GCMP",
+    b"\x00\x0f\xac\x09": "GCMP-256",
+    b"\x00\x0f\xac\x0a": "CCMP/AES",
+    b"\x00\x50\xf2\x02": "TKIP",
+    b"\x00\x50\xf2\x04": "CCMP/AES",
+}
+
+AKM_SUITE_MAP: Dict[bytes, str] = {
+    b"\x00\x0f\xac\x01": "WPA2-Enterprise",
+    b"\x00\x0f\xac\x02": "WPA2-Personal",
+    b"\x00\x0f\xac\x03": "WPA2-Enterprise",
+    b"\x00\x0f\xac\x04": "WPA2-Personal",
+    b"\x00\x0f\xac\x05": "WPA2-Enterprise",
+    b"\x00\x0f\xac\x06": "WPA2-Personal",
+    b"\x00\x0f\xac\x08": "WPA3-Personal",
+    b"\x00\x0f\xac\x09": "WPA3-Personal",
+    b"\x00\x0f\xac\x0b": "WPA3-Enterprise",
+    b"\x00\x0f\xac\x0c": "WPA3-Enterprise",
+    b"\x00\x0f\xac\x12": "WPA3-Personal",  # OWE (Opportunistic Wireless Encryption)
+    b"\x00\x50\xf2\x01": "WPA-Enterprise",
+    b"\x00\x50\xf2\x02": "WPA-Personal",
+}
+
+
+def _open_packet_reader(source: str | Path | bytes | BinaryIO) -> Any:
+    """Mở bộ đọc streaming tương thích cả libpcap (.pcap/.cap/.wcap) lẫn PCAP-NG (.pcapng)."""
+    if isinstance(source, (str, Path)):
+        path = Path(source)
+        if not path.exists():
+            raise FileNotFoundError(f"Không tìm thấy tệp bắt gói: {path}")
+        with path.open("rb") as fh:
+            magic = fh.read(4)
+        if len(magic) < 4:
+            raise ValueError("Tệp bắt gói rỗng hoặc quá ngắn.")
+        if magic == PCAPNG_MAGIC:
+            return PcapNgReader(str(path))
+        return PcapReader(str(path))
+
+    if isinstance(source, bytes):
+        if len(source) < 4:
+            raise ValueError("Dữ liệu tệp bắt gói rỗng hoặc quá ngắn.")
+        bio = BytesIO(source)
+        if source[:4] == PCAPNG_MAGIC:
+            return PcapNgReader(bio)
+        return PcapReader(bio)
+
+    raw_bytes = source.read()
+    return _open_packet_reader(raw_bytes)
 
 
 def extract_bssid_80211(dot11: Any) -> Optional[str]:
-    """Trích xuất địa chỉ BSSID từ header IEEE 802.11 dựa trên cờ ToDS và FromDS.
-
-    Theo đặc tả IEEE 802.11 MAC Header:
-    - ToDS=0, FromDS=0 (Management / Control / IBSS): Addr3 là BSSID (Control frame có thể không có Addr3).
-    - ToDS=0, FromDS=1 (Downlink từ AP xuống STA): Addr2 là BSSID.
-    - ToDS=1, FromDS=0 (Uplink từ STA lên AP): Addr1 là BSSID.
-    - ToDS=1, FromDS=1 (WDS 4-address mesh/bridge): Addr2 là BSSID phát không dây.
-    """
+    """Trích xuất địa chỉ BSSID từ header IEEE 802.11 dựa trên cờ ToDS và FromDS."""
     frame_type = int(getattr(dot11, "type", -1))
-    # Control frames (type == 1) không mang trường BSSID chuẩn 3-địa-chỉ
     if frame_type == 1:
         return None
 
@@ -78,6 +139,222 @@ def extract_bssid_80211(dot11: Any) -> Optional[str]:
     if mac in INVALID_MACS or len(mac) != 17:
         return None
     return mac
+
+
+def _is_multicast_or_invalid_mac(mac_raw: Any) -> bool:
+    if not mac_raw:
+        return True
+    mac = str(mac_raw).strip().lower()
+    if mac in INVALID_MACS or len(mac) != 17:
+        return True
+    try:
+        first_octet = int(mac.split(":")[0], 16)
+        return bool(first_octet & 0x01)
+    except ValueError:
+        return True
+
+
+def parse_rsn_ie(info: bytes) -> Tuple[str, str, str]:
+    """Giải mã thẻ RSN Information Element (Tag 48 — IEEE 802.11-2020 mục 9.4.2.25).
+
+    Trả về `(authentication, encryption, pmf_status)`.
+    """
+    if len(info) < 8:
+        return ("WPA2", "CCMP/AES", "Disabled")
+
+    offset = 2  # bỏ qua Version (2 byte)
+    # Group Data Cipher Suite (4 byte)
+    offset += 4
+    if offset + 2 > len(info):
+        return ("WPA2", "CCMP/AES", "Disabled")
+
+    pairwise_count = struct.unpack_from("<H", info, offset)[0]
+    offset += 2
+    ciphers: List[str] = []
+    for _ in range(pairwise_count):
+        if offset + 4 > len(info):
+            break
+        suite = info[offset : offset + 4]
+        ciphers.append(CIPHER_SUITE_MAP.get(suite, "CCMP/AES"))
+        offset += 4
+
+    if "TKIP" in ciphers and ("CCMP/AES" in ciphers or "GCMP" in ciphers or "GCMP-256" in ciphers):
+        encryption = "TKIP/CCMP"
+    elif "GCMP-256" in ciphers:
+        encryption = "GCMP-256"
+    elif "GCMP" in ciphers:
+        encryption = "GCMP"
+    elif "CCMP/AES" in ciphers:
+        encryption = "CCMP/AES"
+    elif "TKIP" in ciphers:
+        encryption = "TKIP"
+    else:
+        encryption = "CCMP/AES"
+
+    akms: List[str] = []
+    if offset + 2 <= len(info):
+        akm_count = struct.unpack_from("<H", info, offset)[0]
+        offset += 2
+        for _ in range(akm_count):
+            if offset + 4 > len(info):
+                break
+            akm_suite = info[offset : offset + 4]
+            akms.append(AKM_SUITE_MAP.get(akm_suite, "WPA2-Personal"))
+            offset += 4
+
+    has_wpa3 = any(a.startswith("WPA3") for a in akms)
+    has_wpa2 = any(a.startswith("WPA2") for a in akms)
+    if has_wpa3 and has_wpa2:
+        auth = "WPA2/WPA3"
+    elif "WPA3-Enterprise" in akms:
+        auth = "WPA3-Enterprise"
+    elif has_wpa3:
+        auth = "WPA3-Personal"
+    elif "WPA2-Enterprise" in akms:
+        auth = "WPA2-Enterprise"
+    else:
+        auth = "WPA2-Personal"
+
+    pmf_status = "Disabled"
+    if offset + 2 <= len(info):
+        rsn_cap = struct.unpack_from("<H", info, offset)[0]
+        mfpr = bool(rsn_cap & 0x0040)  # Bit 6: Management Frame Protection Required
+        mfpc = bool(rsn_cap & 0x0080)  # Bit 7: Management Frame Protection Capable
+        if mfpr:
+            pmf_status = "Required"
+        elif mfpc:
+            pmf_status = "Capable"
+
+    return (auth, encryption, pmf_status)
+
+
+def _freq_to_channel(freq_mhz: int) -> int:
+    """Quy đổi tần số Radiotap (MHz) sang kênh Wi-Fi IEEE 802.11."""
+    if freq_mhz == 2484:
+        return 14
+    if 2412 <= freq_mhz <= 2472:
+        return (freq_mhz - 2407) // 5
+    if 5000 <= freq_mhz <= 5895:
+        return (freq_mhz - 5000) // 5
+    if 5955 <= freq_mhz <= 7115:
+        return (freq_mhz - 5950) // 5
+    return 0
+
+
+def inspect_pcap_access_points(source: str | Path | bytes | BinaryIO) -> List[Dict[str, Any]]:
+    """Quét toàn bộ khung 802.11 Beacon / Probe Response trong tệp PCAP để kiểm toán cấu hình sâu của các AP."""
+    aps: Dict[str, Dict[str, Any]] = {}
+
+    with _open_packet_reader(source) as reader:
+        for pkt in reader:
+            if not pkt.haslayer(Dot11):
+                continue
+            if not (pkt.haslayer(Dot11Beacon) or pkt.haslayer(Dot11ProbeResp)):
+                continue
+
+            dot11 = pkt[Dot11]
+            bssid = extract_bssid_80211(dot11)
+            if not bssid:
+                continue
+
+            ssid = "<Hidden SSID>"
+            channel = 0
+            has_rsn = False
+            has_wpa1 = False
+            wps_enabled = False
+            auth = "Open"
+            enc = "None"
+            pmf = "Disabled"
+
+            # Kiểm tra cờ Privacy trong Fixed Parameters Capability Info
+            cap_layer = pkt[Dot11Beacon] if pkt.haslayer(Dot11Beacon) else pkt[Dot11ProbeResp]
+            privacy_bit = "privacy" in str(getattr(cap_layer, "cap", "")).lower()
+
+            elt = pkt.getlayer(Dot11Elt)
+            while elt is not None and isinstance(elt, Dot11Elt):
+                tag_id = int(getattr(elt, "ID", -1))
+                info = bytes(getattr(elt, "info", b""))
+                if tag_id == 0:  # SSID
+                    decoded = info.decode("utf-8", errors="replace").strip("\x00").strip()
+                    if decoded:
+                        ssid = decoded
+                elif tag_id == 3 and len(info) >= 1:  # DS Parameter Set (Channel)
+                    channel = int(info[0])
+                elif tag_id == 61 and len(info) >= 1 and channel == 0:  # HT Operation primary channel
+                    channel = int(info[0])
+                elif tag_id == 48:  # RSN IE (WPA2 / WPA3 / 802.11w PMF)
+                    has_rsn = True
+                    auth, enc, pmf = parse_rsn_ie(info)
+                elif tag_id == 221 and len(info) >= 4:  # Vendor Specific IE
+                    if info.startswith(b"\x00\x50\xf2\x01"):
+                        has_wpa1 = True
+                    elif info.startswith(b"\x00\x50\xf2\x04"):
+                        wps_enabled = True
+                elt = elt.payload.getlayer(Dot11Elt) if hasattr(elt, "payload") else None
+
+            if not has_rsn:
+                if has_wpa1:
+                    auth, enc, pmf = ("WPA-Personal", "TKIP", "Disabled")
+                elif privacy_bit:
+                    auth, enc, pmf = ("WEP", "WEP", "Disabled")
+                else:
+                    auth, enc, pmf = ("Open", "None", "Disabled")
+
+            rssi_val: Optional[float] = None
+            if pkt.haslayer(RadioTap):
+                rt = pkt[RadioTap]
+                raw_sig = getattr(rt, "dBm_AntSignal", None)
+                if raw_sig is not None:
+                    try:
+                        f_sig = float(raw_sig)
+                        if -120.0 <= f_sig <= 0.0:
+                            rssi_val = f_sig
+                    except (TypeError, ValueError):
+                        pass
+                if channel == 0:
+                    freq = getattr(rt, "ChannelFrequency", None)
+                    if isinstance(freq, int) and freq > 0:
+                        channel = _freq_to_channel(freq)
+
+            rec = aps.setdefault(
+                bssid,
+                {
+                    "ssid": ssid,
+                    "bssid": bssid,
+                    "authentication": auth,
+                    "encryption": enc,
+                    "pmf_status": pmf,
+                    "wps_status": "Enabled" if wps_enabled else "Disabled",
+                    "channel": channel,
+                    "rssi_samples": [],
+                    "beacon_count": 0,
+                },
+            )
+            rec["beacon_count"] += 1
+            if rec["ssid"] == "<Hidden SSID>" and ssid != "<Hidden SSID>":
+                rec["ssid"] = ssid
+            if has_rsn:
+                rec["authentication"] = auth
+                rec["encryption"] = enc
+                rec["pmf_status"] = pmf
+            if wps_enabled:
+                rec["wps_status"] = "Enabled"
+            if rec["channel"] == 0 and channel > 0:
+                rec["channel"] = channel
+            if rssi_val is not None:
+                rec["rssi_samples"].append(rssi_val)
+
+    results: List[Dict[str, Any]] = []
+    for bssid, rec in sorted(aps.items(), key=lambda item: (-len(item[1]["rssi_samples"]), item[0])):
+        samples = rec.pop("rssi_samples")
+        avg_rssi = int(round(float(np.mean(samples)))) if samples else -75
+        results.append(
+            {
+                **rec,
+                "rssi_dbm": avg_rssi,
+            }
+        )
+    return results
 
 
 class _WindowAccumulator:
@@ -108,7 +385,7 @@ class _WindowAccumulator:
         self.seq_gaps: List[int] = []
         self.bssids: Set[str] = set()
 
-    def add_packet(self, pkt: Any) -> None:
+    def add_dot11_packet(self, pkt: Any) -> None:
         dot11 = pkt[Dot11]
         self.total_frames += 1
 
@@ -135,7 +412,6 @@ class _WindowAccumulator:
                 except (TypeError, ValueError):
                     pass
 
-        # Sequence Control (16-bit): 4 bit thấp là Fragment Number, 12 bit cao là Sequence Number
         sc = getattr(dot11, "SC", None)
         ta = getattr(dot11, "addr2", None)
         if sc is not None and ta:
@@ -151,6 +427,18 @@ class _WindowAccumulator:
         bssid = extract_bssid_80211(dot11)
         if bssid is not None:
             self.bssids.add(bssid)
+
+    def add_ether_packet(self, pkt: Any) -> None:
+        """Fallback cho tệp bắt gói ở chế độ Managed Mode (Ethernet DLT_EN10MB)."""
+        self.total_frames += 1
+        if pkt.haslayer(EAPOL):
+            self.eapol_frames += 1
+        if pkt.haslayer(ARP):
+            self.arp_frames += 1
+        eth = pkt[Ether]
+        src = getattr(eth, "src", None)
+        if not _is_multicast_or_invalid_mac(src):
+            self.bssids.add(str(src).strip().lower())
 
     def to_feature_dict(self, window_sec: float) -> Tuple[Dict[str, float], Dict[str, int]]:
         total = self.total_frames
@@ -182,46 +470,64 @@ class _WindowAccumulator:
 
 
 def extract_windows_from_pcap(
-    pcap_path: str | Path,
+    pcap_source: str | Path | bytes | BinaryIO,
     session_id: str,
     window_sec: float = WINDOW_DURATION_SEC,
     base_epoch_utc: Optional[datetime] = None,
+    anonymize_timestamps: bool = False,
     include_raw_counts: bool = False,
 ) -> pd.DataFrame:
-    """Đọc tệp `.pcap` / `.cap` 802.11 và trích xuất bảng đặc trưng theo cửa sổ `window_sec`.
+    """Đọc tệp `.pcap`/`.pcapng`/`.cap`/`.wcap` (hoặc bytes upload) và trích xuất bảng cửa sổ 1 giây.
 
-    Tham số:
-    - `pcap_path`: Đường dẫn tới tệp bắt gói.
-    - `session_id`: Mã định danh phiên đã ẩn danh.
-    - `window_sec`: Độ dài cửa sổ thời gian tính bằng giây (mặc định 1.0s).
-    - `base_epoch_utc`: Gốc thời gian chuẩn hóa để ẩn danh thời điểm thu thập thực.
-      Mặc định dùng `2026-01-01T00:00:00Z`.
-    - `include_raw_counts`: Nếu `True`, trả kèm các cột `_deauth_frames`, `_eapol_frames`,
-      `_total_frames` phục vụ đối chiếu nhãn ground-truth khi xây dựng bộ dữ liệu.
+    - Nếu `base_epoch_utc` được truyền vào hoặc `anonymize_timestamps=True`, dấu thời gian `window_start`
+      sẽ được neo về mốc ẩn danh (`2026-01-01T00:00:00Z` mặc định) để bảo vệ quyền riêng tư khi xuất dataset.
+    - Nếu `anonymize_timestamps=False` và `base_epoch_utc=None` (mặc định khi người dùng phân tích tệp bắt gói thực),
+      `window_start` giữ nguyên thời gian UTC thực tế của gói tin.
     """
-    path = Path(pcap_path)
-    if not path.exists():
-        raise FileNotFoundError(f"Không tìm thấy tệp bắt gói: {path}")
     if window_sec <= 0:
         raise ValueError("window_sec phải lớn hơn 0.")
 
-    anchor = base_epoch_utc or datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
-    buckets: Dict[int, _WindowAccumulator] = defaultdict(_WindowAccumulator)
-    first_ts: Optional[float] = None
+    dot11_buckets: Dict[int, _WindowAccumulator] = defaultdict(_WindowAccumulator)
+    ether_buckets: Dict[int, _WindowAccumulator] = defaultdict(_WindowAccumulator)
+    first_dot11_ts: Optional[float] = None
+    first_ether_ts: Optional[float] = None
 
-    with PcapReader(str(path)) as reader:
+    with _open_packet_reader(pcap_source) as reader:
         for pkt in reader:
-            if not pkt.haslayer(Dot11):
-                continue
             pkt_time = float(pkt.time)
-            if first_ts is None:
-                first_ts = pkt_time
-            rel_sec = max(0.0, pkt_time - first_ts)
-            win_idx = int(rel_sec // window_sec)
-            buckets[win_idx].add_packet(pkt)
+            if pkt.haslayer(Dot11):
+                if first_dot11_ts is None:
+                    first_dot11_ts = pkt_time
+                rel_sec = max(0.0, pkt_time - first_dot11_ts)
+                win_idx = int(rel_sec // window_sec)
+                dot11_buckets[win_idx].add_dot11_packet(pkt)
+            elif pkt.haslayer(Ether):
+                if first_ether_ts is None:
+                    first_ether_ts = pkt_time
+                rel_sec = max(0.0, pkt_time - first_ether_ts)
+                win_idx = int(rel_sec // window_sec)
+                ether_buckets[win_idx].add_ether_packet(pkt)
 
-    if not buckets:
-        return pd.DataFrame(columns=METADATA_COLUMNS + FEATURE_COLUMNS)
+    # Ưu tiên khung 802.11 Monitor Mode nếu có; nếu tệp bắt ở Managed Mode thì dùng fallback Ethernet
+    if dot11_buckets:
+        buckets = dot11_buckets
+        first_ts = first_dot11_ts or 0.0
+        capture_mode = "802.11_monitor"
+    elif ether_buckets:
+        buckets = ether_buckets
+        first_ts = first_ether_ts or 0.0
+        capture_mode = "ethernet_managed"
+    else:
+        empty = pd.DataFrame(columns=METADATA_COLUMNS + FEATURE_COLUMNS)
+        empty.attrs["capture_mode"] = "empty"
+        return empty
+
+    if base_epoch_utc is not None:
+        anchor = base_epoch_utc
+    elif anonymize_timestamps:
+        anchor = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    else:
+        anchor = datetime.fromtimestamp(int(first_ts), tz=timezone.utc)
 
     rows: List[Dict[str, Any]] = []
     for win_idx in sorted(buckets.keys()):
@@ -241,44 +547,95 @@ def extract_windows_from_pcap(
             row["_total_frames"] = counts["total_frames"]
             row["_deauth_frames"] = counts["deauth_frames"]
             row["_eapol_frames"] = counts["eapol_frames"]
+            row["_arp_frames"] = counts["arp_frames"]
         rows.append(row)
 
     df = pd.DataFrame(rows)
-    # Xác thực schema 9 đặc trưng + metadata trước khi trả về
     validate_traffic_csv_dataframe(df[METADATA_COLUMNS + FEATURE_COLUMNS], require_label=False)
+    df.attrs["capture_mode"] = capture_mode
     return df
 
 
+def find_latest_macos_sniffer_capture(
+    search_dirs: Iterable[Path] = (Path("/var/tmp"), Path("/private/var/tmp")),
+) -> Path:
+    """Tìm tệp bắt gói 802.11 Monitor Mode mới nhất do macOS Wireless Diagnostics Sniffer tạo ra."""
+    candidates: List[Path] = []
+    seen: Set[Path] = set()
+    for d in search_dirs:
+        if not d.exists():
+            continue
+        for pattern in ("*.pcap", "*.wcap", "*.pcapng", "*.cap"):
+            for f in d.glob(pattern):
+                resolved = f.resolve()
+                if resolved not in seen and f.is_file() and f.stat().st_size > 24:
+                    seen.add(resolved)
+                    candidates.append(f)
+    if not candidates:
+        raise FileNotFoundError(
+            "Chưa tìm thấy tệp bắt gói nào trong /var/tmp. "
+            "Hãy mở 'Wireless Diagnostics.app' -> Menu 'Window' -> 'Sniffer', bấm Start 15–20 giây rồi bấm Stop."
+        )
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return candidates[0]
+
+
 def main() -> None:
-    """CLI chuyển đổi nhanh một tệp .pcap/.cap 802.11 bất kỳ sang tệp CSV cửa sổ 1 giây cho Tab 2."""
+    """CLI bóc tách đặc trưng cửa sổ 1 giây và kiểm toán cấu hình AP sâu từ tệp .pcap/.pcapng/.wcap."""
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="Trích xuất đặc trưng cửa sổ 1 giây IEEE 802.11 từ tệp .pcap/.cap sang CSV."
+        description="Trích xuất đặc trưng cửa sổ 1 giây IEEE 802.11 & thông tin bảo mật AP từ tệp PCAP."
     )
-    parser.add_argument("pcap", type=Path, help="Đường dẫn tệp .pcap hoặc .cap đầu vào.")
+    parser.add_argument("pcap", type=Path, nargs="?", default=None, help="Đường dẫn tệp .pcap/.pcapng/.cap/.wcap.")
+    parser.add_argument(
+        "--latest-mac-sniffer",
+        action="store_true",
+        help="Tự động lấy tệp bắt gói 802.11 Monitor Mode mới nhất trong /var/tmp của macOS Wireless Diagnostics.",
+    )
     parser.add_argument("-o", "--output", type=Path, required=True, help="Đường dẫn tệp .csv đầu ra.")
     parser.add_argument(
         "--session-id",
         type=str,
-        default="custom_capture_01",
-        help="Mã phiên ẩn danh gán cho cột session_id (mặc định: custom_capture_01).",
+        default="live_capture_01",
+        help="Mã phiên gán cho cột session_id (mặc định: live_capture_01).",
     )
     parser.add_argument(
-        "--window-sec",
-        type=float,
-        default=WINDOW_DURATION_SEC,
-        help="Độ dài cửa sổ tính bằng giây (mặc định: 1.0).",
+        "--anonymize",
+        action="store_true",
+        help="Ẩn danh mốc thời gian về 2026-01-01T00:00:00Z.",
+    )
+    parser.add_argument(
+        "--inspect-aps",
+        action="store_true",
+        help="In thêm bảng cấu hình bảo mật thực tế (RSN/WPA3/WPA2, 802.11w PMF, WPS) của các AP bắt được.",
     )
     args = parser.parse_args()
 
+    if args.latest_mac_sniffer:
+        pcap_path = find_latest_macos_sniffer_capture()
+        print(f"Đã tìm thấy tệp Sniffer macOS mới nhất: {pcap_path} ({pcap_path.stat().st_size:,} bytes)")
+    elif args.pcap is not None:
+        pcap_path = args.pcap
+    else:
+        parser.error("Cần truyền đường dẫn tệp PCAP hoặc dùng cờ --latest-mac-sniffer.")
+
+    if args.inspect_aps:
+        aps = inspect_pcap_access_points(pcap_path)
+        print(f"\nPhát hiện {len(aps)} Access Point từ khung 802.11 Beacon / Probe Response:")
+        if aps:
+            ap_df = pd.DataFrame(aps)
+            print(ap_df.to_string(index=False))
+
     extracted = extract_windows_from_pcap(
-        pcap_path=args.pcap,
+        pcap_source=pcap_path,
         session_id=args.session_id,
-        window_sec=args.window_sec,
+        anonymize_timestamps=args.anonymize,
     )
+    mode = extracted.attrs.get("capture_mode", "unknown")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     extracted.to_csv(args.output, index=False)
+    print(f"\nChế độ khung phát hiện: {mode}")
     print(f"Đã trích xuất {len(extracted)} cửa sổ (1s) ra tệp: {args.output}")
 
 

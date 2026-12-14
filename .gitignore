@@ -28,4 +28,5 @@ data/raw_pcaps/
 *.pcap
 *.cap
 *.pcapng
+*.wcap
 
