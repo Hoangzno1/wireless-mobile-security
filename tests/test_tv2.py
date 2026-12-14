@@ -137,6 +137,14 @@ class TestMember2MLSubsystem(unittest.TestCase):
             self.assertIn(key, eval_data)
         self.assertEqual(len(eval_data["models"]), 3)
 
+    def test_streamlit_4_tabs_render_without_exception(self) -> None:
+        from streamlit.testing.v1 import AppTest
+
+        at = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=20)
+        at.run()
+        self.assertEqual(len(at.exception), 0, f"App raised exception: {at.exception}")
+        self.assertEqual(len(at.tabs), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
