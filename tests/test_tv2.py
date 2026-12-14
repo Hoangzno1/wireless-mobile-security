@@ -145,6 +145,50 @@ class TestMember2MLSubsystem(unittest.TestCase):
         self.assertEqual(len(at.exception), 0, f"App raised exception: {at.exception}")
         self.assertEqual(len(at.tabs), 4)
 
+    def test_pcap_extractor_and_unlabelled_csv_inference(self) -> None:
+        from scapy.layers.dot11 import Dot11, Dot11Beacon, Dot11Deauth, Dot11Elt, RadioTap
+        from scapy.utils import wrpcap
+        from core.pcap_extractor import extract_windows_from_pcap
+
+        bssid = "02:11:22:33:44:55"
+        client = "06:aa:bb:cc:dd:ee"
+
+        # Tạo gói Beacon (seq=4095) và 2 gói Deauth (seq=2 -> gap mod 4096 = 3, kèm cờ Retry)
+        p1 = (
+            RadioTap(present="dBm_AntSignal", dBm_AntSignal=-50)
+            / Dot11(type=0, subtype=8, addr1="ff:ff:ff:ff:ff:ff", addr2=bssid, addr3=bssid, SC=(4095 << 4))
+            / Dot11Beacon()
+            / Dot11Elt(ID="SSID", info=b"TestLab")
+        )
+        p2 = (
+            RadioTap(present="dBm_AntSignal", dBm_AntSignal=-60)
+            / Dot11(type=0, subtype=12, FCfield="retry", addr1=client, addr2=bssid, addr3=bssid, SC=(2 << 4))
+            / Dot11Deauth(reason=7)
+        )
+        p1.time = 1000.10
+        p2.time = 1000.40
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pcap_file = Path(tmpdir) / "synthetic_unit_test.pcap"
+            wrpcap(str(pcap_file), [p1, p2])
+            extracted = extract_windows_from_pcap(pcap_file, session_id="unit_pcap_01")
+
+        self.assertEqual(len(extracted), 1)
+        self.assertNotIn("label", extracted.columns)
+        self.assertAlmostEqual(float(extracted.loc[0, "packet_rate"]), 2.0)
+        self.assertAlmostEqual(float(extracted.loc[0, "deauth_ratio"]), 0.5)
+        self.assertAlmostEqual(float(extracted.loc[0, "beacon_ratio"]), 0.5)
+        self.assertAlmostEqual(float(extracted.loc[0, "retry_ratio"]), 0.5)
+        self.assertAlmostEqual(float(extracted.loc[0, "rssi_std_dbm"]), 5.0)
+        self.assertAlmostEqual(float(extracted.loc[0, "seq_num_gap_avg"]), 3.0)
+        self.assertAlmostEqual(float(extracted.loc[0, "unique_bssid_count"]), 1.0)
+
+        # Kiểm tra CSV không có cột label vẫn dự đoán mượt trên Tab 2
+        payload, err = ui_predict(extracted)
+        self.assertIsNone(err)
+        assert payload is not None
+        self.assertEqual(len(payload["windows"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

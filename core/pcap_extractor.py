@@ -16,16 +16,16 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 import pandas as pd
-from scapy.all import (  # type: ignore[import-untyped]
-    ARP,
-    EAPOL,
+from scapy.layers.dot11 import (  # type: ignore[import-untyped]
     Dot11,
     Dot11Beacon,
     Dot11Deauth,
     Dot11Disas,
-    PcapReader,
     RadioTap,
 )
+from scapy.layers.eap import EAPOL  # type: ignore[import-untyped]
+from scapy.layers.l2 import ARP  # type: ignore[import-untyped]
+from scapy.utils import PcapReader  # type: ignore[import-untyped]
 
 from ai_engine.feature_schema import (
     FEATURE_COLUMNS,
@@ -247,3 +247,40 @@ def extract_windows_from_pcap(
     # Xác thực schema 9 đặc trưng + metadata trước khi trả về
     validate_traffic_csv_dataframe(df[METADATA_COLUMNS + FEATURE_COLUMNS], require_label=False)
     return df
+
+
+def main() -> None:
+    """CLI chuyển đổi nhanh một tệp .pcap/.cap 802.11 bất kỳ sang tệp CSV cửa sổ 1 giây cho Tab 2."""
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Trích xuất đặc trưng cửa sổ 1 giây IEEE 802.11 từ tệp .pcap/.cap sang CSV."
+    )
+    parser.add_argument("pcap", type=Path, help="Đường dẫn tệp .pcap hoặc .cap đầu vào.")
+    parser.add_argument("-o", "--output", type=Path, required=True, help="Đường dẫn tệp .csv đầu ra.")
+    parser.add_argument(
+        "--session-id",
+        type=str,
+        default="custom_capture_01",
+        help="Mã phiên ẩn danh gán cho cột session_id (mặc định: custom_capture_01).",
+    )
+    parser.add_argument(
+        "--window-sec",
+        type=float,
+        default=WINDOW_DURATION_SEC,
+        help="Độ dài cửa sổ tính bằng giây (mặc định: 1.0).",
+    )
+    args = parser.parse_args()
+
+    extracted = extract_windows_from_pcap(
+        pcap_path=args.pcap,
+        session_id=args.session_id,
+        window_sec=args.window_sec,
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    extracted.to_csv(args.output, index=False)
+    print(f"Đã trích xuất {len(extracted)} cửa sổ (1s) ra tệp: {args.output}")
+
+
+if __name__ == "__main__":
+    main()

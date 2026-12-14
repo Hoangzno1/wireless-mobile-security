@@ -18,7 +18,7 @@
 Ứng dụng giúp người dùng kiểm tra cấu hình điểm truy cập WiFi (AP), nhận diện dấu hiệu bất thường trong lưu lượng và chọn biện pháp khắc phục dựa trên kết quả phân tích.
 
 > [!NOTE]
-> **Có thể chạy ngay Tab 1** để quét WiFi trên Windows hoặc thử ba kịch bản mô phỏng. Tab này chấm điểm theo bộ luật. Mô hình học máy, trợ lý và báo cáo đang trong kế hoạch phát triển.
+> **Có thể chạy trọn luồng 4 Tab ngoại tuyến (không cần API key):** Tab 1 quét WiFi hoặc chạy 3 kịch bản mô phỏng; Tab 2 phân tích CSV lưu lượng bằng mô hình học máy đã huấn luyện; Tab 3 tổng hợp khuyến nghị & xuất báo cáo Markdown; Tab 4 hiển thị số liệu so sánh mô hình và ma trận nhầm lẫn.
 
 <a name="team"></a>
 
@@ -92,6 +92,16 @@ for key in SIMULATED_SCENARIOS:
 
 Đây là kết quả tham chiếu của bộ luật hiện tại trên dữ liệu mô phỏng. Khi thay đổi trọng số, hãy giải thích chênh lệch trong pull request. Bảng này không đo độ chính xác của mô hình học máy.
 
+### Tái lập huấn luyện mô hình học máy & chạy kiểm thử tự động
+
+Bộ mô hình và tệp đánh giá (`ai_engine/artifacts/traffic_model.joblib`, `ai_engine/evaluation.json`) đã được đóng gói sẵn để ứng dụng chạy ngay. Để tự huấn luyện lại từ tập dữ liệu 820 cửa sổ (`data/datasets/wifi_80211_windows.csv`), trích xuất CSV từ tệp `.pcap` mới hoặc chạy kiểm thử:
+
+```bash
+python ml_pipeline/train_model.py
+python -m unittest tests/test_tv2.py
+python -m core.pcap_extractor <duong_dan_file.pcap> -o data/samples/custom_windows.csv --session-id demo_01
+```
+
 <a name="tasks"></a>
 
 ## 📋 4. Nhiệm vụ từng thành viên
@@ -121,7 +131,7 @@ for key in SIMULATED_SCENARIOS:
 - [x] Xóa kết quả cũ khi đổi CSV, CSV không hợp lệ hoặc dự đoán thất bại.
 - [ ] Chạy kiểm tra cài đặt từ môi trường Python trống và kiểm tra thủ công toàn bộ luồng trên máy khác.
 
-**Ghi chú bàn giao:** Tab 2 cần Phúc cung cấp `ai_engine.predictor.predict_windows(features_df)`; Tab 4 cần Phúc cung cấp số liệu đánh giá. Các tab hiển thị trạng thái phù hợp khi những dữ liệu này chưa có. Chưa chạy xác minh ứng dụng trong môi trường Python mới.
+**Ghi chú bàn giao:** Phân hệ học máy đã bàn giao đầy đủ `ai_engine.predictor.predict_windows(features_df)` cho Tab 2, `ai_engine/evaluation.json` cho Tab 4 và bộ tệp CSV kiểm thử trong `data/samples/`. Cần một thành viên khác chạy xác minh cài đặt mới trên máy Windows trước khi chốt bản bảo vệ.
 
 <a name="integration"></a>
 
