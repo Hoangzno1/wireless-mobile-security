@@ -18,7 +18,7 @@
 Ứng dụng giúp người dùng kiểm tra cấu hình điểm truy cập WiFi (AP), nhận diện dấu hiệu bất thường trong lưu lượng và chọn biện pháp khắc phục dựa trên kết quả phân tích.
 
 > [!NOTE]
-> **Có thể chạy ngay Tab 1** để quét WiFi trên Windows hoặc thử ba kịch bản mô phỏng. Tab này chấm điểm theo bộ luật. Mô hình học máy, trợ lý và báo cáo đang trong kế hoạch phát triển.
+> **Có thể chạy ngay Tab 1** để quét WiFi trên Windows hoặc thử bốn kịch bản mô phỏng. Tab này chấm điểm theo bộ luật. Mô hình học máy, trợ lý và báo cáo đang trong kế hoạch phát triển.
 
 <a name="team"></a>
 
@@ -69,9 +69,9 @@ python -m venv .venv
 
 Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
 
-### Kiểm tra ba kịch bản mô phỏng
+### Kiểm tra bốn kịch bản mô phỏng
 
-Nếu chưa cài giao diện, có thể chạy riêng ba kịch bản bằng Python từ thư mục gốc.
+Nếu chưa cài giao diện, có thể chạy riêng bốn kịch bản bằng Python từ thư mục gốc.
 
 ```powershell
 @"
@@ -89,6 +89,7 @@ for key in SIMULATED_SCENARIOS:
 | `mixed_campus` | 6 | 45,5 | 1 |
 | `evil_twin_attack` | 4 | 45,5 | 2 |
 | `secure_enterprise` | 3 | 95,7 | 0 |
+| `missing_data` | 1 | — | 0 |
 
 Đây là kết quả tham chiếu của bộ luật hiện tại trên dữ liệu mô phỏng. Khi thay đổi trọng số, hãy giải thích chênh lệch trong pull request. Bảng này không đo độ chính xác của mô hình học máy.
 
@@ -99,10 +100,16 @@ for key in SIMULATED_SCENARIOS:
 ### 📡 Hoàng — Đánh giá cấu hình WiFi
 
 - [x] Xây dựng [bộ luật](config/security_rules.py), [bộ quét](core/wifi_scanner.py), [bộ chấm điểm](core/security_scorer.py) và [Tab 1](ui/tab_live_scanner.py).
-- [ ] Sửa trường hợp xác thực và mã hóa đều là `Unknown` nhưng chương trình vẫn nhận xét “Cấu hình bảo mật tốt”. Trả về “Chưa đủ dữ liệu” và loại các AP chưa thể xếp hạng khỏi thống kê AP an toàn.
-- [ ] Phân biệt giá trị quan sát được, suy luận và chưa xác định cho từng tiêu chí. Ghi rõ nguồn mô phỏng ở cấp lần quét. Hiện PMF có thể được suy luận từ chuẩn xác thực, còn WPS có thể chưa xác định.
-- [ ] Ghi căn cứ của từng trọng số, mức phạt và ngưỡng xếp hạng vào `docs/scoring_methodology.md`. Thang điểm 0–100 do nhóm thiết kế.
-- [ ] Viết kiểm thử cho dữ liệu rỗng, thiếu trường, hai AP hợp lệ cùng SSID và các kịch bản mô phỏng. Cảnh báo nghi ngờ Evil Twin cần nêu lý do và yêu cầu xác minh.
+- [x] Khi thiếu xác thực hoặc mã hóa, bỏ qua việc chấm điểm. Trả về “Chưa đủ dữ liệu” và loại các AP chưa thể xếp hạng khỏi thống kê AP an toàn.
+- [x] Phân biệt giá trị quan sát được, suy luận và chưa xác định cho từng tiêu chí. Ghi rõ nguồn mô phỏng ở cấp lần quét. Hiện PMF có thể được suy luận từ chuẩn xác thực, còn WPS có thể chưa xác định.
+- [x] Ghi căn cứ của từng trọng số, mức phạt và ngưỡng xếp hạng vào `docs/scoring_methodology.md`. Thang điểm 0–100 do nhóm thiết kế.
+- [x] Viết kiểm thử cho dữ liệu rỗng, thiếu trường, hai AP hợp lệ cùng SSID và các kịch bản mô phỏng. Cảnh báo nghi ngờ Evil Twin cần nêu lý do và yêu cầu xác minh.
+
+**Bàn giao TV1** · [Quy tắc chấm điểm](docs/scoring_methodology.md) · [Kiểm thử](tests/test_tv1.py)
+
+Chạy `python -m unittest discover -s tests -v` tại thư mục gốc. Trên Tab 1, chọn **Thiếu dữ liệu bảo mật** để kiểm tra trạng thái chưa xếp hạng.
+
+Khi tích hợp, đọc nguồn từng tiêu chí trong `scored_networks[i].evidence`. AP hạng `N/A` có `score` và `base_score` bằng `null` khi xuất JSON. Dùng `summary.rated_count` và `summary.unrated_count` để hiển thị số lượng. Nếu không AP nào được xếp hạng, `summary.average_score` cũng bằng `null`.
 
 ### 🧠 Phúc — Phân tích lưu lượng bằng học máy
 
