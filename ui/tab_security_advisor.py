@@ -22,6 +22,8 @@ def _build_report(scan: dict[str, Any] | None, traffic: dict[str, Any] | None) -
         lines.append("Chưa có kết quả quét WiFi.")
     else:
         summary = scan.get("summary", {})
+        if scan.get("refresh_warning"):
+            lines.append(f"- Cảnh báo: {scan['refresh_warning']} Danh sách WiFi có thể chưa cập nhật.")
         lines += [
             f"- Nguồn: {scan.get('scan_mode', 'không rõ')}",
             f"- Thời điểm quét: {scan.get('scanned_at', 'không rõ')}",

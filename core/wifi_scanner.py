@@ -179,7 +179,26 @@ def parse_netsh_output(raw_output: str) -> List[WiFiNetwork]:
     return networks
 
 
+def scan_wifi_windows_with_status(timeout: int = 10) -> Tuple[List[WiFiNetwork], Optional[str], Optional[str]]:
+    """Return networks, a read error and a separate Windows refresh warning."""
+    from core.windows_refresh import refresh_wifi_windows
+
+    warning = refresh_wifi_windows()
+    networks, error = _read_windows_networks(timeout)
+    return networks, error, warning
+
+
 def scan_wifi_windows(timeout: int = 10) -> Tuple[List[WiFiNetwork], Optional[str]]:
+    """Request a fresh scan while preserving the original two-value API."""
+    import warnings
+
+    networks, error, warning = scan_wifi_windows_with_status(timeout)
+    if warning and not error:
+        warnings.warn(warning + " Danh sách có thể chưa cập nhật.", RuntimeWarning, stacklevel=2)
+    return networks, error
+
+
+def _read_windows_networks(timeout: int = 10) -> Tuple[List[WiFiNetwork], Optional[str]]:
     """Quét WiFi trực tiếp trên Windows bằng `netsh wlan show networks mode=bssid`.
 
     Returns:
