@@ -69,6 +69,14 @@ python -m venv .venv
 
 Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
 
+### Kiểm tra quét trực tiếp trên Windows
+
+Chạy ứng dụng trên máy Windows có card WiFi. Trong Tab 1, chọn **Quét trực tiếp (Windows netsh)** rồi nhấn nút quét. Ứng dụng yêu cầu Windows làm mới danh sách qua `WlanScan`, chờ thông báo tối đa 4 giây rồi đọc kết quả bằng `netsh`. Nếu Windows từ chối hoặc không xác nhận, kiểm tra cảnh báo trước khi sử dụng kết quả. Thời điểm đọc danh sách có thể khác thời điểm Windows cập nhật dữ liệu.
+
+Tùy chọn **Tự động quét mỗi 60 giây** mặc định tắt và cần Streamlit có `st.fragment`. Khi bật, ứng dụng vẫn quét khi chuyển sang tab khác trong dashboard. Độ đầy đủ dữ liệu tính theo số tiêu chí quan sát trực tiếp trên tổng số 4 tiêu chí. Một SSID có thể xuất hiện trên nhiều dòng với BSSID khác nhau.
+
+Chạy kiểm thử ngoại tuyến bằng `python -m unittest discover -s tests -p "test_windows_refresh.py" -v`.
+
 ### Kiểm tra bốn kịch bản mô phỏng
 
 Nếu chưa cài giao diện, có thể chạy riêng bốn kịch bản bằng Python từ thư mục gốc.

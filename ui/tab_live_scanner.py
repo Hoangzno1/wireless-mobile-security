@@ -7,6 +7,7 @@ hoặc chạy độc lập để kiểm thử: `streamlit run ui/tab_live_scanne
 from __future__ import annotations
 
 import sys
+from time import monotonic
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
@@ -24,10 +25,30 @@ from core.wifi_scanner import (
     SIMULATED_SCENARIOS,
     get_simulated_scenarios,
     load_simulated_networks,
-    scan_wifi_windows,
+    scan_wifi_windows_with_status,
 )
 
 SESSION_RESULT_KEY = "wifi_scan_result"
+
+
+def _auto_refresh_due(enabled: bool, manual: bool) -> bool:
+    """Request a full app rerun only when the next scan is due."""
+    key = "wifi_next_refresh"
+    if not enabled:
+        st.session_state.pop(key, None)
+        return False
+
+    @st.fragment(run_every=5)
+    def timer():
+        if monotonic() >= st.session_state.get(key, float("inf")):
+            st.rerun()
+
+    now = monotonic()
+    due = manual or now >= st.session_state.get(key, 0)
+    if due:
+        st.session_state[key] = now + 60
+    timer()
+    return due
 
 
 def _store_result_in_session(evaluation: Dict[str, Any], scan_mode: str) -> None:
@@ -161,6 +182,10 @@ def _render_ap_detail_inspector(scored_networks: List[Dict[str, Any]]) -> None:
         key="live_scanner_detail_select",
     )
     ap = options[selected_label]
+    if ap["source"] == "live_netsh":
+        observed = sum(value == "observed" for value in ap["evidence"].values())
+        st.caption(f"Quan sát trực tiếp: {observed}/4 tiêu chí ({observed * 25}%). "
+                   "Tỷ lệ này thể hiện độ đầy đủ dữ liệu, không phải điểm bảo mật.")
 
     c1, c2, c3, c4 = st.columns(4)
     labels = {"observed": "Quan sát", "inferred": "Suy luận",
@@ -242,16 +267,25 @@ def render_live_scanner_tab() -> None:
         )
         run_clicked = st.button(btn_label, type="primary", width="stretch")
 
-    if run_clicked:
+    live = scan_mode == "Quét trực tiếp (Windows netsh)"
+    auto = live and hasattr(st, "fragment") and st.checkbox(
+        "Tự động quét mỗi 60 giây", value=False, key="wifi_auto_scan",
+        help="Quét ngay khi bật và tiếp tục khi ứng dụng đang mở, kể cả khi xem tab khác.",
+    )
+    if _auto_refresh_due(auto, run_clicked) or run_clicked:
         st.session_state.pop(SESSION_RESULT_KEY, None)
         with st.spinner("Đang thu thập dữ liệu WiFi và phân tích bảo mật 802.11..."):
             if scan_mode == "Quét trực tiếp (Windows netsh)":
-                networks, error_msg = scan_wifi_windows()
+                with st.spinner("Đang chờ Windows quét mới các mạng WiFi…"):
+                    networks, error_msg, refresh_warning = scan_wifi_windows_with_status()
                 if error_msg:
+                    if refresh_warning:
+                        st.warning(refresh_warning)
                     st.error(error_msg)
                 else:
                     evaluation = evaluate_networks(networks)
                     _store_result_in_session(evaluation, scan_mode="live_netsh")
+                    st.session_state[SESSION_RESULT_KEY]["refresh_warning"] = refresh_warning
             else:
                 networks = load_simulated_networks(scenario_key)
                 evaluation = evaluate_networks(networks)
@@ -265,7 +299,12 @@ def render_live_scanner_tab() -> None:
 
     summary = result["summary"]
     st.divider()
-    st.caption(f"Cập nhật lúc: `{result['scanned_at']}` | Nguồn dữ liệu: `{result['scan_mode']}`")
+    st.caption(f"Đọc danh sách lúc: `{result['scanned_at']}` | Nguồn dữ liệu: `{result['scan_mode']}`")
+    if result["scan_mode"] == "live_netsh":
+        if result.get("refresh_warning"):
+            st.warning(result["refresh_warning"] + " Danh sách do Windows cung cấp có thể là dữ liệu cũ.")
+        elif "refresh_warning" in result:
+            st.success("Windows đã xác nhận quét xong.")
 
     # 1. Thẻ chỉ số tổng quan
     m1, m2, m3, m4 = st.columns(4)
