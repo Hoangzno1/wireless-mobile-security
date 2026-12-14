@@ -1,0 +1,5 @@
+session_id,window_start,packet_rate,beacon_ratio,eapol_ratio,arp_ratio,retry_ratio,seq_num_gap_avg,unique_bssid_count,label
+sim-missing-01,2026-12-01T10:00:00Z,84.0,0.1429,0.0000,0.0119,0.0357,1.05,3,Normal
+sim-missing-01,2026-12-01T10:00:01Z,92.0,0.1304,0.0000,0.0000,0.0435,1.08,3,Normal
+sim-missing-01,2026-12-01T10:00:02Z,412.0,0.0291,0.0194,0.0000,0.2476,48.30,3,Anomalous
+sim-missing-01,2026-12-01T10:00:03Z,468.0,0.0256,0.0299,0.0000,0.2799,63.15,3,Anomalous

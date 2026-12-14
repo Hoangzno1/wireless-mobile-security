@@ -27,7 +27,7 @@
 | STT | Thành viên | MSSV | Phụ trách | Bàn giao đầu tiên |
 |:---:|---|:---:|---|---|
 | 1 | **Trần Phạm Đình Hoàng** | 24162036 | Quét WiFi, bộ luật, Tab 1 | Kết quả quét mẫu và kiểm thử dữ liệu thiếu |
-| 2 | **Nguyễn Song Hoàng Phúc** | Cần bổ sung | Dữ liệu, huấn luyện, đánh giá mô hình | CSV mẫu, mô tả cột và cách chia tập |
+| 2 | **Nguyễn Song Hoàng Phúc** | 24162096 | Dữ liệu, huấn luyện, đánh giá mô hình | CSV mẫu, mô tả cột và cách chia tập |
 | 3 | **Nguyễn Đình Thanh Sơn** | Cần bổ sung | Tích hợp Streamlit, tư vấn, báo cáo | Khung ứng dụng đọc được kết quả mẫu của hai phần |
 
 <a name="features"></a>
@@ -37,9 +37,9 @@
 | Phân hệ | Chức năng | Trạng thái |
 |---|---|---|
 | 📡 **Tab 1 · Live WiFi Scanner** | Quét AP, chấm điểm 0–100, cảnh báo nghi ngờ Evil Twin | 🟢 Đã có bản chạy thử |
-| 📊 **Tab 2 · AI Traffic Analyzer** | Phân loại lưu lượng từ CSV theo từng cửa sổ thời gian | 🟡 Dự kiến |
-| 💬 **Tab 3 · Security Advisor** | Giải thích phát hiện, đề xuất khắc phục và xuất báo cáo Markdown | 🟡 Dự kiến |
-| 📈 **Tab 4 · Model Evaluation** | So sánh mô hình và xem ma trận nhầm lẫn | 🟡 Dự kiến |
+| 📊 **Tab 2 · AI Traffic Analyzer** | Phân loại lưu lượng từ CSV theo từng cửa sổ thời gian | 🟢 Đã tích hợp predictor |
+| 💬 **Tab 3 · Security Advisor** | Giải thích phát hiện, đề xuất khắc phục và xuất báo cáo Markdown | 🟢 Đã có bản chạy thử |
+| 📈 **Tab 4 · Model Evaluation** | So sánh mô hình và xem ma trận nhầm lẫn | 🟢 Đã có số liệu đánh giá |
 
 ### Mục tiêu bản demo đầu tiên
 
@@ -63,8 +63,8 @@ Mở PowerShell tại thư mục gốc của dự án. Dùng Python 3.11 hoặc 
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install streamlit pandas
-.\.venv\Scripts\python.exe -m streamlit run ui/tab_live_scanner.py
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
 Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
@@ -113,19 +113,22 @@ Khi tích hợp, đọc nguồn từng tiêu chí trong `scored_networks[i].evid
 
 ### 🧠 Phúc — Phân tích lưu lượng bằng học máy
 
-- [ ] Khảo sát AWID hoặc bộ dữ liệu phù hợp. Ghi nguồn, phiên bản, quyền sử dụng, phân bố nhãn và mã phiên thu thập vào `data/README.md`.
-- [ ] Đối chiếu dữ liệu thực với các đặc trưng dự kiến ở mục 4. Gửi Sơn một CSV hợp lệ và một CSV thiếu cột để kiểm tra giao diện.
-- [ ] Chia tập theo phiên thu thập trước khi học các phép biến đổi dữ liệu. Chỉ dùng tập huấn luyện để khớp các bước tiền xử lý. Giữ tập kiểm thử riêng đến lần đánh giá cuối.
-- [ ] So sánh Logistic Regression, Decision Tree và Random Forest trên cùng cách chia tập. Ghi Precision, Recall của lớp bất thường, Macro F1, tỷ lệ báo động giả và ma trận nhầm lẫn.
-- [ ] Bàn giao hàm dự đoán, mô hình, phiên bản đặc trưng, số liệu đánh giá và lệnh tái lập thí nghiệm. Dữ liệu mô phỏng chỉ phục vụ kiểm thử và demo.
+- [x] Khảo sát AWID và bộ dữ liệu gói tin 802.11 giấy phép mở (GPL-2.0 / MIT). Ghi nguồn, phiên bản, quyền sử dụng, phân bố nhãn và 18 mã phiên thu thập vào [`data/README.md`](data/README.md).
+- [x] Đối chiếu dữ liệu thực với 9 đặc trưng trong [`ai_engine/feature_schema.py`](ai_engine/feature_schema.py). Bàn giao CSV hợp lệ ([`data/samples/sample_valid_traffic.csv`](data/samples/sample_valid_traffic.csv), [`data/samples/test_heldout_sessions.csv`](data/samples/test_heldout_sessions.csv)), CSV thiếu cột ([`data/samples/sample_missing_columns.csv`](data/samples/sample_missing_columns.csv)) và đặc tả [`data/samples/SCHEMA_HANDOVER.md`](data/samples/SCHEMA_HANDOVER.md).
+- [x] Chia tập theo phiên thu thập (`12` phiên Train / `6` phiên Held-out Test hoàn toàn tách biệt) trước khi học `StandardScaler`. Giữ tập kiểm thử riêng đến lần đánh giá cuối.
+- [x] So sánh Logistic Regression, Decision Tree và Random Forest trên cùng cách chia tập trong [`ml_pipeline/train_model.py`](ml_pipeline/train_model.py); xuất Precision, Recall lớp bất thường, Macro F1, tỷ lệ báo động giả và ma trận nhầm lẫn vào [`ai_engine/evaluation.json`](ai_engine/evaluation.json).
+- [x] Bàn giao [`ai_engine/predictor.py`](ai_engine/predictor.py) (`predict_windows`), artifact mô hình, bộ kiểm thử [`tests/test_tv2.py`](tests/test_tv2.py) và lệnh tái lập thí nghiệm (`python ml_pipeline/train_model.py`).
 
 ### 🖥️ Sơn — Tích hợp ứng dụng và báo cáo
 
-- [ ] Tạo `app.py`, `requirements.txt` và ghép Tab 1 qua `render_live_scanner_tab()`. Kiểm tra cài đặt từ môi trường Python trống.
-- [ ] Tab 2 đọc CSV, kiểm tra cột, hiển thị kết quả theo thời gian. Báo rõ khi thiếu mô hình, tệp rỗng hoặc sai định dạng.
-- [ ] Tab 3 tổng hợp phát hiện, giải thích căn cứ và xuất báo cáo Markdown. Cho phép xuất riêng kết quả quét khi chưa có dữ liệu lưu lượng.
-- [ ] Tab 4 hiển thị số liệu thực nghiệm do Phúc bàn giao, kèm phiên bản mô hình và tập đánh giá.
-- [ ] Kiểm tra thao tác đổi tệp và quét lại để tránh hiển thị kết quả cũ sau khi lần xử lý mới thất bại.
+- [x] Tạo `app.py`, `requirements.txt` và ghép Tab 1 qua `render_live_scanner_tab()`.
+- [x] Tab 2 nhận CSV, kiểm tra schema/giá trị, xem trước dữ liệu và hiển thị dự đoán theo thời gian qua adapter `ai_engine.predictor.predict_windows()`. Báo lỗi khi thiếu mô hình, tệp rỗng hoặc sai định dạng.
+- [x] Tab 3 tổng hợp phát hiện, giải thích căn cứ và xuất báo cáo Markdown; vẫn xuất được kết quả quét khi chưa có dữ liệu lưu lượng.
+- [x] Tab 4 hiển thị số liệu, phiên bản mô hình, tập đánh giá và ma trận nhầm lẫn khi có payload đánh giá.
+- [x] Xóa kết quả cũ khi đổi CSV, CSV không hợp lệ hoặc dự đoán thất bại.
+- [ ] Chạy kiểm tra cài đặt từ môi trường Python trống và kiểm tra thủ công toàn bộ luồng trên máy khác.
+
+**Ghi chú bàn giao:** Tab 2 cần Phúc cung cấp `ai_engine.predictor.predict_windows(features_df)`; Tab 4 cần Phúc cung cấp số liệu đánh giá. Các tab hiển thị trạng thái phù hợp khi những dữ liệu này chưa có. Chưa chạy xác minh ứng dụng trong môi trường Python mới.
 
 <a name="integration"></a>
 
