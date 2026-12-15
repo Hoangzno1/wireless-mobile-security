@@ -100,11 +100,11 @@ WPS_SCORES: Dict[str, int] = {
 # ---------------------------------------------------------------------------
 # Mỗi phần tử: (ngưỡng_tối_thiểu, xếp_hạng, mức_rủi_ro, nhãn_tiếng_việt, màu_hiển_thị)
 GRADE_THRESHOLDS: List[Tuple[int, str, str, str, str]] = [
-    (85, "A", "Low", "An toàn cao", "#16a34a"),
-    (70, "B", "Low-Medium", "An toàn", "#22c55e"),
-    (50, "C", "Medium", "Trung bình", "#eab308"),
+    (85, "A", "Low", "Bảo mật tốt", "#16a34a"),
+    (70, "B", "Low-Medium", "Khá an toàn", "#22c55e"),
+    (50, "C", "Medium", "Cần cải thiện", "#eab308"),
     (30, "D", "High", "Rủi ro cao", "#f97316"),
-    (0, "F", "Critical", "Nguy hiểm", "#dc2626"),
+    (0, "F", "Critical", "Rủi ro rất cao", "#dc2626"),
 ]
 
 # Mức trừ điểm khi AP bị nghi ngờ là Evil Twin / Rogue AP

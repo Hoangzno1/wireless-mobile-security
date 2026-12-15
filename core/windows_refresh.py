@@ -13,6 +13,8 @@ GUID = ct.c_ubyte * 16
 ACM = 0x00000008
 SCAN_COMPLETE = 7
 SCAN_FAIL = 8
+# Some adapters on this system deliver the completion notification after 6 s.
+SCAN_TIMEOUT_SECONDS = 10.0
 
 
 class _Interface(ct.Structure):
@@ -59,7 +61,7 @@ def _interfaces(api, handle):
         api.WlanFreeMemory(buffer)
 
 
-def _request_scans(guids, request, timeout=4.0):
+def _request_scans(guids, request, timeout=SCAN_TIMEOUT_SECONDS):
     """Use a shared deadline for all adapters, including partially failed scans."""
     if not guids:
         return "Windows không tìm thấy bộ điều hợp WiFi."
@@ -87,7 +89,7 @@ def _request_scans(guids, request, timeout=4.0):
     deadline = monotonic() + timeout
     for key, event in pending.items():
         if not event.wait(max(0, deadline - monotonic())):
-            problems.append("Hết thời gian chờ Windows xác nhận quét.")
+            problems.append(f"Hết thời gian chờ Windows xác nhận quét sau {timeout:g} giây.")
         elif results.get(key) == SCAN_FAIL:
             problems.append("Windows báo quét WiFi thất bại.")
     return " ".join(dict.fromkeys(problems)) or None

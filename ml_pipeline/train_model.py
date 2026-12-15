@@ -8,12 +8,13 @@ Nguyên tắc chống rò rỉ dữ liệu (Zero Data Leakage):
    và chỉ khớp (`fit`) trên tập `Train`.
 3. Việc chọn mô hình tốt nhất để bàn giao cho `ai_engine/predictor.py` chỉ dựa trên điểm
    `Macro F1` kiểm định chéo theo nhóm (`StratifiedGroupKFold` 4-fold) bên trong tập `Train`.
-   Tập `Held-out Test` được giữ kín và chỉ đánh giá đúng một lần cuối cùng.
+   Chỉ dùng kết quả trên tập kiểm thử để báo cáo, kể cả khi các ứng viên bằng điểm.
 """
 
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
 import json
 import sys
 from datetime import datetime, timezone
@@ -40,12 +41,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from ml_pipeline.quality import labeled_frame, overlap_mask
 from ai_engine.feature_schema import (
     CLASS_LABELS,
     FEATURE_COLUMNS,
     FEATURE_SCHEMA_VERSION,
     TARGET_COLUMN,
-    validate_traffic_csv_dataframe,
 )
 
 DEFAULT_DATASET_PATH = PROJECT_ROOT / "data" / "datasets" / "wifi_80211_windows.csv"
@@ -200,10 +201,11 @@ def train_and_evaluate(
     dataset_path: Path = DEFAULT_DATASET_PATH,
     artifact_path: Path = DEFAULT_MODEL_ARTIFACT_PATH,
     evaluation_json_path: Path = DEFAULT_EVALUATION_JSON_PATH,
+    version_suffix: str = "",
 ) -> Dict[str, Any]:
     """Thực thi trọn vẹn quy trình tách phiên, chọn mô hình qua Train-CV và đánh giá Held-out Test."""
     raw_df = pd.read_csv(dataset_path)
-    df = validate_traffic_csv_dataframe(raw_df, require_label=True)
+    df = labeled_frame(raw_df)
 
     train_df, test_df = split_by_session(df)
 
@@ -244,13 +246,13 @@ def train_and_evaluate(
         )
 
     # Chọn mô hình bàn giao dựa trên điểm kiểm định chéo trên tập Train (tránh chọn theo Test)
-    best_row = max(comparison_rows, key=lambda item: (item["train_cv_macro_f1"], item["macro_f1"]))
+    best_row = max(comparison_rows, key=lambda item: item["train_cv_macro_f1"])
     best_name = str(best_row["model"])
     best_pipeline = fitted_models[best_name]
     best_test = test_details[best_name]
 
     slug = best_name.lower().replace(" ", "_")
-    model_version = f"{slug}-{MODEL_VERSION_PREFIX}"
+    model_version = f"{slug}-{MODEL_VERSION_PREFIX}{version_suffix}"
 
     # Ghi nhận các dòng dự đoán sai trên tập Held-out Test để phục vụ phân tích lỗi khi bảo vệ
     best_preds = best_test["y_test_pred"]
@@ -286,7 +288,22 @@ def train_and_evaluate(
     n_train_norm = int((y_train == 0).sum())
     n_train_anom = int((y_train == 1).sum())
 
+    repeated = overlap_mask(train_df, test_df)
+    unique_test = ~repeated
+    audit = {
+        "sha256": sha256(dataset_path.read_bytes()).hexdigest(),
+        "windows": len(df),
+        "sessions": int(df["session_id"].nunique()),
+        "class_counts": df[TARGET_COLUMN].value_counts().to_dict(),
+        "train_windows": len(train_df),
+        "test_windows": len(test_df),
+        "overlap_windows": int(repeated.sum()),
+        "unseen_windows": int(unique_test.sum()),
+        "unseen_metrics": compute_binary_metrics(y_test[unique_test], best_preds[unique_test])
+                          if unique_test.any() else None,
+    }
     evaluation_payload: Dict[str, Any] = {
+        "data_audit": audit,
         "model_name": best_name,
         "model_version": model_version,
         "feature_schema_version": FEATURE_SCHEMA_VERSION,
@@ -308,7 +325,8 @@ def train_and_evaluate(
         "train_sessions": sorted(train_df["session_id"].unique().tolist()),
         "test_sessions": sorted(test_df["session_id"].unique().tolist()),
         "misclassified_test_windows": misclassified,
-        "reproduce_command": "python ml_pipeline/train_model.py",
+        "reproduce_command": ("python -m ml_pipeline.extend <provenance.csv>" if version_suffix
+                              else "python ml_pipeline/train_model.py"),
     }
 
     evaluation_json_path.parent.mkdir(parents=True, exist_ok=True)

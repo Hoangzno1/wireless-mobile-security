@@ -34,6 +34,21 @@ class RefreshTests(unittest.TestCase):
 
         self.assertIn("Hết thời gian", _request_scans([self.adapter], request, timeout=0))
 
+    def test_delayed_windows_confirmation(self):
+        def request(key, notify):
+            def delayed_wait(remaining):
+                if remaining < 6.28:
+                    return False
+                self.send(notify, key, SCAN_COMPLETE)
+                return True
+            event.wait.side_effect = delayed_wait
+            return 0
+
+        with patch("core.windows_refresh.Event") as factory:
+            event = factory.return_value
+            self.assertIn("Hết thời gian", _request_scans([self.adapter], request, timeout=4))
+            self.assertIsNone(_request_scans([self.adapter], request))
+
     def test_partial_failure(self):
         def request(key, notify):
             self.send(notify, key, SCAN_COMPLETE if key == self.adapter else SCAN_FAIL)
