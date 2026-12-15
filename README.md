@@ -28,7 +28,7 @@
 |:---:|---|:---:|---|---|
 | 1 | **Trần Phạm Đình Hoàng** | 24162036 | Quét WiFi, bộ luật, Tab 1 | Kết quả quét mẫu và kiểm thử dữ liệu thiếu |
 | 2 | **Nguyễn Song Hoàng Phúc** | 24162096 | Dữ liệu, huấn luyện, đánh giá mô hình | CSV mẫu, mô tả cột và cách chia tập |
-| 3 | **Nguyễn Đình Thanh Sơn** | Cần bổ sung | Tích hợp Streamlit, tư vấn, báo cáo | Khung ứng dụng đọc được kết quả mẫu của hai phần |
+| 3 | **Nguyễn Đình Thanh Sơn** | 24162108 | Tích hợp Streamlit, tư vấn, báo cáo | Khung ứng dụng đọc được kết quả mẫu của hai phần |
 
 <a name="features"></a>
 
