@@ -18,7 +18,7 @@
 Ứng dụng giúp người dùng kiểm tra cấu hình điểm truy cập WiFi (AP), nhận diện dấu hiệu bất thường trong lưu lượng và chọn biện pháp khắc phục dựa trên kết quả phân tích.
 
 > [!NOTE]
-> **Có thể chạy trọn luồng 4 Tab ngoại tuyến (không cần API key):** Tab 1 quét WiFi trên Windows hoặc thử bốn kịch bản mô phỏng; Tab 2 phân tích CSV lưu lượng bằng mô hình học máy đã huấn luyện; Tab 3 tổng hợp khuyến nghị & xuất báo cáo Markdown; Tab 4 hiển thị số liệu so sánh mô hình và ma trận nhầm lẫn.
+> **Có thể chạy trọn luồng 4 Tab ngoại tuyến (không cần API key):** Tab 1 quét WiFi trên Windows hoặc thử bốn kịch bản mô phỏng; Tab 2 tự phân tích từng AP từ Tab 1 và có thể phân tích thêm tệp lưu lượng; Tab 3 tổng hợp khuyến nghị & xuất báo cáo Markdown hoặc PDF; Tab 4 hiển thị số liệu so sánh mô hình và ma trận nhầm lẫn.
 
 <a name="team"></a>
 
@@ -37,9 +37,9 @@
 | Phân hệ | Chức năng | Trạng thái |
 |---|---|---|
 | 📡 **Tab 1 · Live WiFi Scanner** | Quét AP, chấm điểm 0–100, cảnh báo nghi ngờ Evil Twin | 🟢 Đã có bản chạy thử |
-| 📊 **Tab 2 · AI Traffic Analyzer** | Phân loại lưu lượng từ CSV theo từng cửa sổ thời gian | 🟢 Đã tích hợp predictor |
-| 💬 **Tab 3 · Security Advisor** | Giải thích phát hiện, đề xuất khắc phục và xuất báo cáo Markdown | 🟢 Đã có bản chạy thử |
-| 📈 **Tab 4 · Model Evaluation** | So sánh mô hình và xem ma trận nhầm lẫn | 🟢 Đã có số liệu đánh giá |
+| 📊 **Tab 2 · AI Analyzer** | Xếp mức rủi ro cấu hình từng AP và phân loại lưu lượng từ CSV hoặc PCAP | 🟢 Đã tích hợp predictor |
+| 💬 **Tab 3 · Security Advisor** | Giải thích phát hiện, đề xuất khắc phục và xuất báo cáo Markdown hoặc PDF | 🟢 Đã có bản chạy thử |
+| 📈 **Tab 4 · Model Evaluation** | So sánh mô hình, xem ma trận nhầm lẫn và đối chiếu từng phiên | 🟢 Đã có số liệu đánh giá |
 
 ### Mục tiêu bản demo đầu tiên
 
@@ -49,9 +49,55 @@
 | Lưu lượng được cung cấp có bất thường không? | Mô hình học máy phân loại từng cửa sổ thời gian trong CSV | Nhãn `Normal` hoặc `Anomalous`, thời gian và số mẫu mỗi loại |
 | Người dùng cần làm gì tiếp theo? | Tổng hợp phát hiện theo quy tắc cục bộ | Khuyến nghị theo mức ưu tiên và báo cáo Markdown |
 
-**Ưu tiên hoàn thành luồng CSV → dự đoán → báo cáo** trước khi mở rộng sang đọc PCAP trực tiếp, phân loại nhiều kiểu bất thường, SHAP hoặc Gemini. Bản demo phải chạy được khi không có API key.
+Bản demo chạy ngoại tuyến không cần API key. Kết quả quét và tệp lưu lượng là hai nguồn độc lập. Chỉ liên hệ chúng khi đã xác minh cùng AP và thời gian.
 
-Kết quả quét và kết quả phân tích tệp là hai nguồn độc lập. Nếu chưa xác minh chúng thuộc cùng AP và khoảng thời gian, hãy trình bày riêng trong báo cáo. Khi chưa tải tệp, hiển thị “Chưa phân tích lưu lượng”.
+### Từ lần quét đến đánh giá từng AP
+
+Chạy Tab 1 rồi mở **AI Analyzer**. Tab 2 đọc kết quả mới nhất trong phiên Streamlit và tự dự đoán cho từng BSSID, kể cả khi hai AP cùng SSID. Không cần bật lịch sử, xuất tệp hoặc bấm thêm nút. Đổi chế độ, đổi kịch bản hoặc quét lỗi sẽ bỏ kết quả AP cũ. Tệp lưu lượng đang phân tích được giữ riêng. Tab 3 đưa kết quả cấu hình vào báo cáo và Tab 4 trình bày đánh giá của từng mô hình.
+
+Cây quyết định thử nghiệm học từ 39 cấu hình mô phỏng do người xây dựng gán nhãn trong `data/datasets/ap_reference.csv`. Các mức Cao, Trung bình và Thấp minh họa mức ưu tiên kiểm tra. Những ví dụ có xác thực cũ hoặc mã hóa yếu thường mang nhãn Cao. Các cấu hình hiện đại thiếu xác nhận về PMF hay WPS có thể cùng được xếp Trung bình. Các nhãn này chưa được xác minh độc lập. Không suy ra xác suất bị tấn công từ nhãn hoặc điểm Macro F1.
+
+Mô hình nhận bốn trường đã chuẩn hóa gồm xác thực, mã hóa, PMF và WPS. Bỏ qua giá trị suy luận, không dùng tên, địa chỉ, điểm theo luật hay phán đoán Evil Twin. Thiếu xác thực hoặc mã hóa thì hiển thị Chưa đủ dữ liệu. Tên và địa chỉ chỉ dùng để hiển thị, phân biệt AP. Tệp CSV/PCAP ở phần dưới Tab 2 vẫn dùng mô hình lưu lượng riêng.
+
+Chạy `python -m ml_pipeline.train_ap` tại thư mục gốc để tái tạo `ai_engine/artifacts/ap_tree.json`. Mỗi lượt kiểm thử giữ lại một cấu hình và huấn luyện trên 38 cấu hình khác. Mô hình cuối học trên toàn bộ 39 cấu hình. Macro F1 chỉ đo mức khớp với nhãn mô phỏng. Tham khảo về chế độ bảo mật: [Apple](https://support.apple.com/en-ca/102766) và [FTC](https://consumer.ftc.gov/articles/how-secure-your-home-wi-fi-network). Hai tài liệu này không cung cấp nhãn huấn luyện.
+
+### Phân tích từng AP theo ba lớp
+
+Tab 2 dùng mô hình cấu hình mới và đối chiếu hai lượt quét liên tiếp với các kịch bản mô phỏng. Phần đánh giá 39 mẫu bên dưới là mốc so sánh của mô hình cũ. Xem [dữ liệu và cách huấn luyện lại](data/SYNTHETIC.md).
+
+**Dữ liệu công khai**. Tab 2 đối chiếu xác thực và mã hóa với [bảng thống kê AP](data/datasets/ap_public_counts.csv). Tab 4 kiểm tra phạm vi áp dụng của cây quyết định trên từng nguồn. Có 22 tổ hợp chuẩn hóa từ ba mẫu lịch sử với tổng số đếm 31.388 AP. Đây là số liệu tổng hợp, không phải 31.388 nhãn huấn luyện. Xem [nguồn và giới hạn](data/AP_PUBLIC.md).
+
+1. **Cấu hình**. Cây quyết định vẫn dựa trên 39 mẫu mô phỏng. Nếu PMF hoặc WPS chưa được xác minh, ứng dụng thử các giá trị đã biết. Khi kết quả không đồng nhất, bảng hiển thị “Chưa đủ dữ liệu” cùng các mức có thể xảy ra. Chỉ số của cây gốc trong Tab 4 không đánh giá bước này.
+2. **Hành vi**. Dữ liệu bổ sung là tập quan sát theo thời gian, không gán nhãn tấn công. Bật lưu ở Tab 1 để dùng SQLite. Khi tắt lưu, bộ nhớ tạm chỉ dùng trong phiên. Mỗi nguồn quét được tách riêng. Lịch sử cũ thiếu tín hiệu vẫn có thể cho biết tần suất xuất hiện và thay đổi cấu hình. Phép so sánh dùng mã băm BSSID để phân biệt các AP cùng tên.
+3. **Giải thích**. Chọn một AP ở Tab 2 để xem tín hiệu, số lần ghi nhận, thay đổi cấu hình và các nguy cơ có điều kiện. Gợi ý được tạo cục bộ bằng quy tắc. Không có dữ liệu về mật khẩu, chứng chỉ máy khách hay lưu lượng trực tiếp để kết luận mạng bị tấn công. Xem các gợi ý trong báo cáo Tab 3.
+
+Mỗi lần quét mới bổ sung tỷ lệ tín hiệu, kênh, băng tần, chuẩn WiFi và nguồn bằng chứng cho mỗi AP. Isolation Forest sử dụng các cặp đo liên tiếp từ tối đa 60 lần quét trước, loại các lần có cảnh báo làm mới. Mỗi mẫu gồm chênh lệch tuyệt đối của tín hiệu, chỉ báo đổi kênh, chỉ báo đổi băng tần và số trường bảo mật đã xác minh bị thay đổi. Cần ít nhất 20 cặp đo có biến thiên trong nguồn, 5 cặp trước của AP và dữ liệu liên tiếp ở lần gần nhất. Di chuyển máy, thay đổi vùng phủ sóng hay bảo trì đều có thể làm thay đổi kết quả.
+
+Tham khảo phòng vệ gồm [Cisco về PMF](https://www.cisco.com/c/en/us/support/docs/wireless-mobility/wireless-lan-wlan/212576-configure-802-11w-management-frame-prote.html), [CERT/CC về WPS PIN](https://www.kb.cert.org/vuls/id/723755), [FTC về WiFi công cộng và HTTPS](https://consumer.ftc.gov/articles/are-public-wi-fi-networks-safe-what-you-need-know).
+
+### Phân tích và kiểm chứng AI
+
+- **Tab 1** so sánh tổng AP với trung vị của 5–20 lần lưu trước cùng nguồn. Đánh dấu nếu lệch hơn cả 3 AP và 3 × 1,4826 × MAD (trung vị độ lệch tuyệt đối). Thống kê này chịu ảnh hưởng của vị trí và dữ liệu cũ.
+- **Tab 2** chọn dòng theo thứ tự gốc trong tệp. Mặc định chọn dòng có xác suất bất thường cao nhất. Mỗi đóng góp bằng hệ số hồi quy nhân giá trị đã chuẩn hóa. Cộng tất cả với hệ số chặn thu được log-odds. Xác suất chưa được hiệu chuẩn độc lập.
+- **Tab 3** dùng đặc trưng đóng góp dương mạnh nhất tại dòng ưu tiên để chọn gợi ý kiểm tra cục bộ. Gợi ý cũng xuất hiện trong PDF và Markdown. Không gửi lưu lượng ra API. Tệp Ethernet không có gợi ý chuyên biệt cho WiFi.
+- **Tab 4** hiển thị số cửa sổ có đặc trưng trùng giữa các tập, kết quả trên phần còn lại và ma trận ba nhóm thử nghiệm. Chạy `python -m ml_pipeline.scenarios` để tái tạo mô hình phụ. Các nhóm WEP PTW và Deauth/EAPOL chỉ mô tả kịch bản nguồn của cửa sổ bất thường. Không dùng để kết luận loại tấn công.
+
+#### Bổ sung dữ liệu có nhãn
+
+Tải mẫu CSV trống trong Tab 4, mục **Kiểm chứng trên bộ dữ liệu khác**. Dùng cửa sổ 1 giây và 9 đặc trưng theo `ai_engine/feature_schema.py`. Ghi nguồn ẩn danh vào `source_id`, căn cứ đối chiếu độc lập (ví dụ mã nhật ký và mốc thời gian) vào `label_reference`. Cần cả hai nhãn Normal và Anomalous, mã phiên mới và thời điểm hợp lệ. Công cụ không xác thực được nội dung chứng cứ hay quyền sử dụng dữ liệu.
+
+Giữ riêng các phiên dùng để kiểm chứng. Với **các phiên khác dành cho huấn luyện**, đặt tệp đã rà soát trong `data/private_labels/` và chạy `python -m ml_pipeline.extend data/private_labels/reviewed.csv`. Kết quả nằm trong `data/private_candidates/` gồm dữ liệu ghép, nguồn, mô hình ứng viên và chỉ số. Hai thư mục này được Git bỏ qua. Sáu phiên kiểm thử gốc được giữ riêng. Không có bước tự thay mô hình chính.
+
+### Chạy thử từ đầu đến cuối
+
+1. Trong **WiFi Scanner**, chọn kịch bản thiếu dữ liệu. Khi đổi kịch bản hoặc chuyển sang quét trực tiếp, kết quả cũ sẽ được xóa. Nếu chưa đủ dữ liệu, báo cáo không tính điểm cho AP.
+2. Trong **AI Analyzer**, kiểm tra số AP và mức rủi ro. Để thử thêm phần lưu lượng, tải `data/samples/sample_valid_traffic.csv`, nhấn **Phân tích lưu lượng** và kiểm tra 12 cửa sổ. Thử `sample_missing_columns.csv` để kiểm tra thông báo lỗi. Có thể dùng PCAP, PCAPNG, CAP hoặc WCAP được phép phân tích, tối đa 32 MB mỗi tệp. Ứng dụng đọc trong bộ nhớ và không ghi tệp bắt gói lên đĩa. Kết quả Ethernet chỉ để tham khảo vì thiếu trường vô tuyến 802.11.
+3. Trong **Security Advisor**, kiểm tra nguồn dữ liệu và tải báo cáo. Mặc định ẩn SSID, BSSID, tên tệp và mã phiên. Thời điểm vẫn được giữ lại. PDF thống kê toàn bộ tệp và liệt kê tối đa 100 cửa sổ đầu tiên. Markdown liệt kê tất cả.
+4. Trong **Model Evaluation**, bật đối chiếu từng phiên để chạy mô hình hiện tại trên `data/samples/test_heldout_sessions.csv`. Mô hình đi kèm bỏ sót 2 trong 20 cửa sổ bất thường, cùng thuộc phiên `sess_16_ac_wpa2_forced_hs`. Nhãn xây dựng bằng luật có liên quan đến đặc trưng đầu vào. Cần tập gán nhãn độc lập để đánh giá khả năng tổng quát hóa.
+
+**Lịch sử cục bộ** mặc định tắt. Khi bật, SQLite giữ 100 lần quét gần nhất trong `data/scan_history.sqlite3` trên máy chạy ứng dụng, dùng chung giữa các phiên. Tên WiFi (SSID) được lưu và hiển thị cho người dùng chung máy chủ. BSSID được thay bằng mã băm có khóa để phân biệt các AP trùng tên. Bản ghi cũ thiếu SSID hiển thị “Chưa lưu SSID” hoặc tên tham khảo từ lần khác nếu chỉ có một tên đã biết cho cùng BSSID trong nguồn này. Cột Hạ cấp ghi “Không” khi chưa ghi nhận dấu hiệu giảm mức bảo mật, kể cả khi thiếu dữ liệu so sánh. Ứng dụng so sánh xác thực, mã hóa, PMF và WPS của cùng AP giữa hai lần lưu liên tiếp cùng nguồn. Thay đổi có thể do thiếu dữ liệu. Tắt tùy chọn để dừng ghi, dữ liệu đã lưu vẫn còn. Chỉ bật trên máy tin cậy.
+
+Mở **Lịch sử quét WiFi trực tiếp** hoặc **Lịch sử mô phỏng** để xem bảng và biểu đồ, kể cả khi đã tắt ghi. Mỗi dòng so với lần lưu liền trước cùng nguồn. Dấu — ở dòng cũ nhất cho biết chưa có mốc đối chiếu. AP mới và AP không còn thấy được tính theo BSSID đã băm. Đổi cấu hình chỉ tính các AP có mặt ở cả hai lần. Chênh lệch là hiệu hai tổng AP. Chọn hai mốc để xem chi tiết và dấu hiệu giảm mức bảo mật theo bộ luật của ứng dụng. Xóa lịch sử cần xác nhận và chỉ áp dụng cho nguồn đang xem trên máy chủ.
 
 <a name="start"></a>
 
@@ -59,7 +105,7 @@ Kết quả quét và kết quả phân tích tệp là hai nguồn độc lập
 
 ### Cài đặt và khởi chạy
 
-Mở PowerShell tại thư mục gốc của dự án. Dùng Python 3.11 hoặc 3.12 để tạo môi trường riêng. Chạy hai lệnh đầu trong lần cài đặt đầu tiên.
+Mở PowerShell tại thư mục gốc của dự án. Đã kiểm thử với Python 3.13. Dùng phiên bản này để tạo môi trường riêng. Chạy hai lệnh đầu trong lần cài đặt đầu tiên.
 
 ```powershell
 python -m venv .venv
@@ -71,9 +117,9 @@ Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn
 
 ### Kiểm tra quét trực tiếp trên Windows
 
-Chạy ứng dụng trên máy Windows có card WiFi. Trong Tab 1, chọn **Quét trực tiếp (Windows netsh)** rồi nhấn nút quét. Ứng dụng yêu cầu Windows làm mới danh sách qua `WlanScan`, chờ thông báo tối đa 4 giây rồi đọc kết quả bằng `netsh`. Nếu Windows từ chối hoặc không xác nhận, kiểm tra cảnh báo trước khi sử dụng kết quả. Thời điểm đọc danh sách có thể khác thời điểm Windows cập nhật dữ liệu.
+Chạy ứng dụng trên máy Windows có card WiFi. Trong Tab 1, chọn **Quét trực tiếp (Windows netsh)** rồi nhấn nút quét. Ứng dụng yêu cầu Windows làm mới danh sách qua `WlanScan`, chờ thông báo tối đa 10 giây rồi đọc kết quả bằng `netsh`. Nếu Windows từ chối hoặc không xác nhận, kiểm tra cảnh báo trước khi sử dụng kết quả. Thời điểm đọc danh sách có thể khác thời điểm Windows cập nhật dữ liệu.
 
-Tùy chọn **Tự động quét mỗi 60 giây** mặc định tắt và cần Streamlit có `st.fragment`. Khi bật, ứng dụng vẫn quét khi chuyển sang tab khác trong dashboard. Độ đầy đủ dữ liệu tính theo số tiêu chí quan sát trực tiếp trên tổng số 4 tiêu chí. Một SSID có thể xuất hiện trên nhiều dòng với BSSID khác nhau.
+Tùy chọn **Tự động quét mỗi 60 giây** mặc định tắt và cần Streamlit có `st.fragment`. Khi bật, bộ đếm chờ 60 giây trước lần quét đầu. Muốn quét ngay, nhấn **Quét WiFi ngay**. Sau mỗi lần quét tự động hoặc thủ công, kể cả lần thất bại, bộ đếm bắt đầu lại từ 60 giây. Chuyển tab trong dashboard không làm quét sớm. Tắt tùy chọn để hủy lịch. Cảnh báo hết hạn được thay bằng thông báo thành công khi Windows xác nhận lần quét sau. Độ đầy đủ dữ liệu tính theo số tiêu chí quan sát trực tiếp trên tổng số 4 tiêu chí. Một SSID có thể xuất hiện trên nhiều dòng với BSSID khác nhau.
 
 Chạy kiểm thử ngoại tuyến bằng `python -m unittest discover -s tests -p "test_windows_refresh.py" -v`.
 
@@ -135,7 +181,7 @@ Chạy `python ml_pipeline/train_model.py` để tái lập huấn luyện mô h
 
 - [x] Tạo `app.py`, `requirements.txt` và ghép Tab 1 qua `render_live_scanner_tab()`.
 - [x] Tab 2 nhận CSV, kiểm tra schema/giá trị, xem trước dữ liệu và hiển thị dự đoán theo thời gian qua adapter `ai_engine.predictor.predict_windows()`. Báo lỗi khi thiếu mô hình, tệp rỗng hoặc sai định dạng.
-- [x] Tab 3 tổng hợp phát hiện, giải thích căn cứ và xuất báo cáo Markdown; vẫn xuất được kết quả quét khi chưa có dữ liệu lưu lượng.
+- [x] Tab 3 tổng hợp phát hiện, giải thích căn cứ và xuất báo cáo Markdown hoặc PDF; vẫn xuất được kết quả quét khi chưa có dữ liệu lưu lượng.
 - [x] Tab 4 hiển thị số liệu, phiên bản mô hình, tập đánh giá và ma trận nhầm lẫn khi có payload đánh giá.
 - [x] Xóa kết quả cũ khi đổi CSV, CSV không hợp lệ hoặc dự đoán thất bại.
 - [ ] Chạy kiểm tra cài đặt từ môi trường Python trống và kiểm tra thủ công toàn bộ luồng trên máy khác.

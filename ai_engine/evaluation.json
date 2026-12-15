@@ -1,4 +1,33 @@
 {
+  "data_audit": {
+    "sha256": "ca875da4d334fbb82bfd3918f980e27c3c7bac8bbeac23e3aa171b16d31dab49",
+    "windows": 820,
+    "sessions": 18,
+    "class_counts": {
+      "Normal": 672,
+      "Anomalous": 148
+    },
+    "train_windows": 696,
+    "test_windows": 124,
+    "overlap_windows": 21,
+    "unseen_windows": 103,
+    "unseen_metrics": {
+      "precision_anomalous": 1.0,
+      "recall_anomalous": 0.875,
+      "macro_f1": 0.961,
+      "false_alarm_rate": 0.0,
+      "confusion_matrix": [
+        [
+          87,
+          0
+        ],
+        [
+          2,
+          14
+        ]
+      ]
+    }
+  },
   "model_name": "Logistic Regression",
   "model_version": "logistic_regression-80211-win1s-v1.0",
   "feature_schema_version": "80211-win1s-v1",

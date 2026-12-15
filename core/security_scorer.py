@@ -88,6 +88,7 @@ class ScoredNetwork:
     evil_twin_reason: str = ""
     findings: List[str] = field(default_factory=list)
     recommendations: List[str] = field(default_factory=list)
+    wps_advertised: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -250,8 +251,8 @@ def score_network(
 
     # Phân tích WPS
     if wps_norm == "Enabled":
-        findings.append("WPS đang bật — có nguy cơ bị tấn công dò mã PIN (Pixie Dust / Brute-force).")
-        recommendations.append(SECURITY_RECOMMENDATIONS["WPS_ENABLED"])
+        findings.append("WPS đang mở phiên đăng ký." if network.wps_advertised else "WPS đang bật.")
+        recommendations.append("Kiểm tra cấu hình WPS và tắt nếu không sử dụng.")
 
     # Xử lý cảnh báo Evil Twin
     is_evil_twin = evil_twin_alert is not None
@@ -315,6 +316,7 @@ def score_network(
         evil_twin_reason=evil_twin_reason,
         findings=findings,
         recommendations=unique_recs,
+        wps_advertised=network.wps_advertised,
     )
 
 

@@ -1,0 +1,316 @@
+{
+  "version": "synthetic-cart-2",
+  "seed": 24162036,
+  "config": {
+    "labels": [
+      "High",
+      "Medium",
+      "Low"
+    ],
+    "tree": {
+      "field": 2,
+      "threshold": 1.5,
+      "left": {
+        "field": 1,
+        "threshold": 2.625,
+        "left": {
+          "risk": "High"
+        },
+        "right": {
+          "field": 0,
+          "threshold": 2.75,
+          "left": {
+            "risk": "High"
+          },
+          "right": {
+            "risk": "Medium"
+          }
+        }
+      },
+      "right": {
+        "field": 3,
+        "threshold": 1,
+        "left": {
+          "risk": "Medium"
+        },
+        "right": {
+          "risk": "Low"
+        }
+      }
+    },
+    "matrix": [
+      [
+        16,
+        0,
+        0
+      ],
+      [
+        0,
+        16,
+        0
+      ],
+      [
+        0,
+        0,
+        8
+      ]
+    ],
+    "train": 96,
+    "test": 40,
+    "macro_f1": 1,
+    "codes": [
+      {
+        "Open": 0,
+        "WEP": 1,
+        "WPA-Personal": 2,
+        "WPA-Enterprise": 2.25,
+        "WPA2-Personal": 3,
+        "WPA2-Enterprise": 3.25,
+        "WPA2/WPA3": 4,
+        "WPA3-Personal": 5,
+        "WPA3-Enterprise": 5.25,
+        "WPA/WPA2-Personal": 2.5,
+        "WPA/WPA2-Enterprise": 2.75
+      },
+      {
+        "None": 0,
+        "WEP": 1,
+        "TKIP": 2,
+        "TKIP/CCMP": 2.25,
+        "CCMP/AES": 3,
+        "GCMP": 4,
+        "GCMP-256": 4.25
+      },
+      {
+        "Disabled": 0,
+        "Unknown": 1,
+        "Capable": 2,
+        "Required": 3
+      },
+      {
+        "Enabled": 0,
+        "Unknown": 1,
+        "Disabled": 2
+      }
+    ],
+    "fields": [
+      "authentication",
+      "encryption",
+      "pmf_status",
+      "wps_status"
+    ],
+    "profiles": 184,
+    "review": 48
+  },
+  "behavior": {
+    "labels": [
+      "Baseline",
+      "Perturbed"
+    ],
+    "tree": {
+      "field": 1,
+      "threshold": 0.5,
+      "left": {
+        "field": 3,
+        "threshold": 0.5,
+        "left": {
+          "field": 0,
+          "threshold": 12.5,
+          "left": {
+            "field": 0,
+            "threshold": 7.5,
+            "left": {
+              "risk": "Baseline"
+            },
+            "right": {
+              "field": 0,
+              "threshold": 11.5,
+              "left": {
+                "field": 0,
+                "threshold": 10.5,
+                "left": {
+                  "risk": "Baseline"
+                },
+                "right": {
+                  "risk": "Baseline"
+                }
+              },
+              "right": {
+                "risk": "Baseline"
+              }
+            }
+          },
+          "right": {
+            "field": 0,
+            "threshold": 13.5,
+            "left": {
+              "risk": "Perturbed"
+            },
+            "right": {
+              "risk": "Perturbed"
+            }
+          }
+        },
+        "right": {
+          "field": 0,
+          "threshold": 1.5,
+          "left": {
+            "field": 0,
+            "threshold": 0.5,
+            "left": {
+              "risk": "Perturbed"
+            },
+            "right": {
+              "risk": "Perturbed"
+            }
+          },
+          "right": {
+            "field": 0,
+            "threshold": 2.5,
+            "left": {
+              "risk": "Perturbed"
+            },
+            "right": {
+              "field": 0,
+              "threshold": 12.5,
+              "left": {
+                "field": 0,
+                "threshold": 8.5,
+                "left": {
+                  "risk": "Perturbed"
+                },
+                "right": {
+                  "risk": "Perturbed"
+                }
+              },
+              "right": {
+                "risk": "Perturbed"
+              }
+            }
+          }
+        }
+      },
+      "right": {
+        "field": 0,
+        "threshold": 4.5,
+        "left": {
+          "field": 2,
+          "threshold": 0.5,
+          "left": {
+            "field": 0,
+            "threshold": 2.5,
+            "left": {
+              "field": 3,
+              "threshold": 0.5,
+              "left": {
+                "risk": "Baseline"
+              },
+              "right": {
+                "risk": "Perturbed"
+              }
+            },
+            "right": {
+              "field": 3,
+              "threshold": 0.5,
+              "left": {
+                "field": 0,
+                "threshold": 3.5,
+                "left": {
+                  "risk": "Perturbed"
+                },
+                "right": {
+                  "risk": "Perturbed"
+                }
+              },
+              "right": {
+                "risk": "Perturbed"
+              }
+            }
+          },
+          "right": {
+            "field": 3,
+            "threshold": 0.5,
+            "left": {
+              "field": 0,
+              "threshold": 1.5,
+              "left": {
+                "field": 0,
+                "threshold": 0.5,
+                "left": {
+                  "risk": "Perturbed"
+                },
+                "right": {
+                  "risk": "Perturbed"
+                }
+              },
+              "right": {
+                "field": 0,
+                "threshold": 3.5,
+                "left": {
+                  "risk": "Perturbed"
+                },
+                "right": {
+                  "risk": "Perturbed"
+                }
+              }
+            },
+            "right": {
+              "risk": "Perturbed"
+            }
+          }
+        },
+        "right": {
+          "field": 0,
+          "threshold": 13.5,
+          "left": {
+            "field": 0,
+            "threshold": 11.5,
+            "left": {
+              "field": 2,
+              "threshold": 0.5,
+              "left": {
+                "field": 0,
+                "threshold": 6.5,
+                "left": {
+                  "risk": "Perturbed"
+                },
+                "right": {
+                  "risk": "Perturbed"
+                }
+              },
+              "right": {
+                "risk": "Perturbed"
+              }
+            },
+            "right": {
+              "field": 0,
+              "threshold": 12.5,
+              "left": {
+                "risk": "Perturbed"
+              },
+              "right": {
+                "risk": "Perturbed"
+              }
+            }
+          },
+          "right": {
+            "risk": "Perturbed"
+          }
+        }
+      }
+    },
+    "matrix": [
+      [
+        560,
+        40
+      ],
+      [
+        15,
+        385
+      ]
+    ],
+    "train": 4000,
+    "test": 1000,
+    "macro_f1": 0.9432624113475178
+  }
+}
