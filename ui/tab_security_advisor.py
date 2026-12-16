@@ -1,4 +1,4 @@
-﻿"""Local rule-based recommendations and Markdown report export."""
+"""Local rule-based recommendations and Markdown/PDF report export."""
 
 from __future__ import annotations
 
@@ -18,17 +18,25 @@ def _anonymous_scan(scan):
     # Alert text also embeds SSID and both MAC addresses.
     aps = []
     for i, ap in enumerate(scan.get("scored_networks", []), 1):
-        findings = ["Nghi ngờ Evil Twin, cần xác minh." if f.startswith("[Nghi ngờ Evil Twin]")
-                    else f for f in ap.get("findings", [])]
+        findings = [
+            "Nghi ngờ Evil Twin, cần xác minh." if f.startswith("[Nghi ngờ Evil Twin]") else f
+            for f in ap.get("findings", [])
+        ]
         aps.append(dict(ap, ssid=f"AP {i}", bssid="đã ẩn", findings=findings))
-    alerts = [dict(a, reason="Trùng tên mạng nhưng cấu hình bảo mật khác nhau.")
-              for a in scan.get("evil_twin_alerts", [])]
+    alerts = [
+        dict(a, reason="Trùng tên mạng nhưng cấu hình bảo mật khác nhau.")
+        for a in scan.get("evil_twin_alerts", [])
+    ]
     return dict(scan, scored_networks=aps, evil_twin_alerts=alerts)
 
 
-
-def _build_report(scan: dict[str, Any] | None, traffic: dict[str, Any] | None,
-                  *, anonymous: bool = False, limit: int | None = None) -> str:
+def _build_report(
+    scan: dict[str, Any] | None,
+    traffic: dict[str, Any] | None,
+    *,
+    anonymous: bool = False,
+    limit: int | None = None,
+) -> str:
     if anonymous and scan:
         scan = _anonymous_scan(scan)
     mode = (traffic or {}).get("capture_mode", "CSV")
@@ -61,18 +69,25 @@ def _build_report(scan: dict[str, Any] | None, traffic: dict[str, Any] | None,
         analysis = scan.get("ap_analysis", {})
         predictions = analysis.get("results", [])
         if predictions:
-            lines.append(f"AI cấu hình {analysis['version']} học từ dữ liệu mô phỏng. "
-                         "Mức rủi ro thử nghiệm tách biệt với điểm theo luật.")
+            lines.append(
+                f"AI cấu hình {analysis['version']} học từ dữ liệu mô phỏng. "
+                "Mức rủi ro thử nghiệm tách biệt với điểm theo luật."
+            )
         for i, ap in enumerate(scan.get("scored_networks", [])):
-            lines.append(f"#### {ap.get('ssid', 'SSID không rõ')} ({ap.get('bssid', 'BSSID không rõ')}) — {ap.get('grade', '?')} / {_score(ap.get('score'))}")
+            lines.append(
+                f"#### {ap.get('ssid', 'SSID không rõ')} ({ap.get('bssid', 'BSSID không rõ')}) — "
+                f"{ap.get('grade', '?')} / {_score(ap.get('score'))}"
+            )
             if i < len(predictions):
                 item = predictions[i]
                 lines.append(f"- Rủi ro AI: {item['risk']} · {item['reason']}")
                 if item.get("summary"):
                     lines.append("- " + item["summary"])
                 for note in item.get("notes", []):
-                    lines.append(f"- Nguy cơ có điều kiện · {note['name']} ({note['basis']}). "
-                                 f"{note['condition']} {note['action']}")
+                    lines.append(
+                        f"- Nguy cơ có điều kiện · {note['name']} ({note['basis']}). "
+                        f"{note['condition']} {note['action']}"
+                    )
             for finding in ap.get("findings", []):
                 lines.append(f"- Phát hiện: {finding}")
             for recommendation in ap.get("recommendations", []):
@@ -81,7 +96,9 @@ def _build_report(scan: dict[str, Any] | None, traffic: dict[str, Any] | None,
                 lines.append("- Chưa có thông tin chi tiết.")
             lines.append("")
         for alert in scan.get("evil_twin_alerts", []):
-            lines.append(f"- **Cần xác minh Evil Twin ({alert.get('severity', 'Unknown')}):** {alert.get('reason', '')}")
+            lines.append(
+                f"- **Cần xác minh Evil Twin ({alert.get('severity', 'Unknown')}):** {alert.get('reason', '')}"
+            )
             lines.append(f"  Khuyến nghị: {alert.get('recommendation', 'Kiểm tra với quản trị viên mạng.')}")
         lines.append("")
 
@@ -107,7 +124,15 @@ def _build_report(scan: dict[str, Any] | None, traffic: dict[str, Any] | None,
         if limit and len(windows) > limit:
             lines.append(f"Hiển thị {limit} cửa sổ đầu tiên. Xem toàn bộ trong báo cáo Markdown.")
         for item in windows[:limit]:
-            lines.append(f"- {item.get('window_start', 'thời gian không rõ')} — {item.get('prediction', 'không rõ')} (phiên {'đã ẩn' if anonymous else item.get('session_id', 'không rõ')})")
+            atk_note = ""
+            atk_type = item.get("predicted_attack_type")
+            if str(item.get("prediction", "")).lower() == "anomalous" and atk_type and atk_type != "Normal":
+                atk_note = f" [{atk_type}]"
+            lines.append(
+                f"- {item.get('window_start', 'thời gian không rõ')} — "
+                f"{item.get('prediction', 'không rõ')}{atk_note} "
+                f"(phiên {'đã ẩn' if anonymous else item.get('session_id', 'không rõ')})"
+            )
     lines += [
         "",
         "## Giới hạn",
@@ -123,6 +148,7 @@ def _build_report(scan: dict[str, Any] | None, traffic: dict[str, Any] | None,
 def render_security_advisor_tab() -> None:
     st.header("💬 Security Advisor & Report")
     from ui.advisor_dashboard import render_dashboard
+
     render_dashboard()
     scan = st.session_state.get("wifi_scan_result")
     traffic = st.session_state.get("traffic_result")
@@ -139,36 +165,50 @@ def render_security_advisor_tab() -> None:
     cols[3].metric("Cửa sổ bất thường", f"{len(anomalous)} / {len(windows)}" if traffic else "—")
     if scan:
         st.subheader("Tóm tắt quét WiFi")
-        st.caption(f"{scan['scan_mode']} · {scan['scanned_at']} · "
-                   f"{summary.get('evil_twin_count', 0)} cảnh báo cần xác minh")
+        st.caption(
+            f"{scan['scan_mode']} · {scan['scanned_at']} · "
+            f"{summary.get('evil_twin_count', 0)} cảnh báo cần xác minh"
+        )
         if scan.get("refresh_warning"):
             st.warning("Windows chưa xác nhận quét mới. Danh sách WiFi có thể đã cũ.")
         predictions = scan.get("ap_analysis", {}).get("results", [])
         if predictions:
             high = sum(item["risk"] == "Cao" for item in predictions)
-            st.caption(f"AI cấu hình thử nghiệm đánh dấu {high} AP rủi ro cao. "
-                       "Chỉ số rủi ro cao phía trên tính theo hạng D/F của Tab 1.")
+            st.caption(
+                f"AI cấu hình thử nghiệm đánh dấu {high} AP rủi ro cao. "
+                "Chỉ số rủi ro cao phía trên tính theo hạng D/F của Tab 1."
+            )
         for i, ap in enumerate(scan.get("scored_networks", [])):
             item = predictions[i] if i < len(predictions) else {}
-            if (item.get("risk") == "Cao" or item.get("review_behavior") or
-                    ap.get("grade") in {"D", "F", "N/A"} or ap.get("is_evil_twin_suspect")):
+            if (
+                item.get("risk") == "Cao"
+                or item.get("review_behavior")
+                or ap.get("grade") in {"D", "F", "N/A"}
+                or ap.get("is_evil_twin_suspect")
+            ):
                 with st.expander(f"Ưu tiên xử lý: {ap.get('ssid')} — {ap.get('grade')} ({_score(ap.get('score'))})"):
                     if item:
                         st.text(f"AI cấu hình · {item['risk']} · {item['reason']}")
                         if item.get("summary"):
                             st.write(item["summary"])
-                    for item in ap.get("findings", []):
-                        st.markdown(f"- Phát hiện: {item}")
-                    for item in ap.get("recommendations", []):
-                        st.markdown(f"- Khuyến nghị: {item}")
+                    for finding in ap.get("findings", []):
+                        st.markdown(f"- Phát hiện: {finding}")
+                    for recommendation in ap.get("recommendations", []):
+                        st.markdown(f"- Khuyến nghị: {recommendation}")
         for alert in scan.get("evil_twin_alerts", []):
-            st.warning(f"{alert.get('reason', 'Có AP trùng SSID với cấu hình yếu hơn.')} Hãy xác minh BSSID với quản trị viên mạng trước khi kết luận.")
+            st.warning(
+                f"{alert.get('reason', 'Có AP trùng SSID với cấu hình yếu hơn.')} "
+                "Hãy xác minh BSSID với quản trị viên mạng trước khi kết luận."
+            )
     if traffic:
         st.subheader("Tóm tắt lưu lượng")
         st.text(traffic.get("source", ""))
         if traffic.get("capture_mode") == "ethernet_managed":
             st.warning("Thiếu đặc trưng vô tuyến 802.11. Kết quả chỉ để tham khảo.")
-        st.write(f"{len(anomalous)} cửa sổ bất thường trong {len(windows)} cửa sổ; mô hình {traffic.get('model_version', 'không rõ')}.")
+        st.write(
+            f"{len(anomalous)} cửa sổ bất thường trong {len(windows)} cửa sổ; "
+            f"mô hình {traffic.get('model_version', 'không rõ')}."
+        )
         if traffic.get("advice"):
             st.info(traffic["advice"])
         if anomalous:
@@ -177,11 +217,18 @@ def render_security_advisor_tab() -> None:
     anonymous = st.checkbox("Ẩn SSID, BSSID, tên tệp và mã phiên trong báo cáo", value=True)
     report = _build_report(scan, traffic, anonymous=anonymous)
     left, right = st.columns(2)
-    left.download_button("Tải báo cáo Markdown", report.encode("utf-8"),
-                         "wifi_security_report.md", "text/markdown", on_click="ignore")
+    left.download_button(
+        "Tải báo cáo Markdown",
+        report.encode("utf-8"),
+        "wifi_security_report.md",
+        "text/markdown",
+        on_click="ignore",
+    )
     right.download_button(
         "Tải báo cáo PDF",
         lambda: render_pdf(_build_report(scan, traffic, anonymous=anonymous, limit=100)),
-        "wifi_security_report.pdf", "application/pdf", on_click="ignore",
+        "wifi_security_report.pdf",
+        "application/pdf",
+        on_click="ignore",
     )
     st.caption("PDF thống kê toàn bộ tệp và liệt kê tối đa 100 cửa sổ đầu. Markdown chứa đầy đủ các dòng.")

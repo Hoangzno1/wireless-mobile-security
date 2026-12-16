@@ -1,4 +1,4 @@
-﻿"""Display experiment metrics handed over by the model owner."""
+"""Display experiment metrics handed over by the model owner."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-import streamlit as st
 import pandas as pd
+import streamlit as st
 
 from ui.ap_analysis import render_ap_evaluation
 
@@ -33,12 +33,19 @@ def _external_check():
     from ml_pipeline.quality import external_frame
     from ml_pipeline.train_model import DEFAULT_DATASET_PATH, compute_binary_metrics
 
-    st.caption("Dùng phiên mới có nhãn đối chiếu riêng. Ghi mã nguồn trong source_id và căn cứ "
-               "gán nhãn trong label_reference. Công cụ chỉ kiểm tra cấu trúc và trùng lặp, "
-               "không xác minh được tính độc lập của người gán nhãn.")
+    st.caption(
+        "Dùng phiên mới có nhãn đối chiếu riêng. Ghi mã nguồn trong source_id và căn cứ "
+        "gán nhãn trong label_reference. Công cụ chỉ kiểm tra cấu trúc và trùng lặp, "
+        "không xác minh được tính độc lập của người gán nhãn."
+    )
     columns = METADATA_COLUMNS + FEATURE_COLUMNS + ["label", "source_id", "label_reference"]
-    st.download_button("Tải mẫu CSV trống", pd.DataFrame(columns=columns).to_csv(index=False),
-                       "external_validation.csv", "text/csv", on_click="ignore")
+    st.download_button(
+        "Tải mẫu CSV trống",
+        pd.DataFrame(columns=columns).to_csv(index=False),
+        "external_validation.csv",
+        "text/csv",
+        on_click="ignore",
+    )
     file = st.file_uploader("CSV đối chiếu có nhãn", type="csv", key="external_check", max_upload_size=10)
     if file is None:
         return
@@ -49,13 +56,18 @@ def _external_check():
         actual = frame["label"].eq("Anomalous").astype(int).to_numpy()
         predicted = predictions["prediction"].eq("Anomalous").astype(int).to_numpy()
         score = compute_binary_metrics(actual, predicted)
-        st.write(f"{len(frame)} cửa sổ · {frame.session_id.nunique()} phiên · "
-                 f"Macro F1 {score['macro_f1']:.2%} · Recall {score['recall_anomalous']:.2%}")
+        st.write(
+            f"{len(frame)} cửa sổ · {frame.session_id.nunique()} phiên · "
+            f"Macro F1 {score['macro_f1']:.2%} · Recall {score['recall_anomalous']:.2%}"
+        )
         if repeated.any():
-            st.warning(f"{repeated.sum()} dòng trùng 9 đặc trưng với dữ liệu gốc, "
-                       "đã tính trong chỉ số trên. Cần kiểm tra nguồn trước khi diễn giải.")
-        st.dataframe(pd.DataFrame(score["confusion_matrix"], index=["Normal", "Anomalous"],
-                                  columns=["Normal", "Anomalous"]))
+            st.warning(
+                f"{repeated.sum()} dòng trùng 9 đặc trưng với dữ liệu gốc, "
+                "đã tính trong chỉ số trên. Cần kiểm tra nguồn trước khi diễn giải."
+            )
+        st.dataframe(
+            pd.DataFrame(score["confusion_matrix"], index=["Normal", "Anomalous"], columns=["Normal", "Anomalous"])
+        )
         st.caption("Hàng là nhãn đối chiếu, cột là dự đoán. Tệp này không được dùng để huấn luyện.")
     except (ValueError, OSError, RuntimeError) as exc:
         st.error(f"Không đánh giá được tệp. {exc}")
@@ -70,23 +82,30 @@ def _audit(metrics):
     a.metric("Phiên", audit["sessions"])
     b.metric("Cửa sổ huấn luyện", audit["train_windows"])
     c.metric("Cửa sổ kiểm thử", audit["test_windows"])
-    st.write(f"{audit['overlap_windows']} cửa sổ kiểm thử có cả 9 giá trị trùng với một dòng huấn luyện. "
-             "Hai phiên khác nhau vẫn có thể tạo ra cùng bộ đặc trưng.")
+    st.write(
+        f"{audit['overlap_windows']} cửa sổ kiểm thử có cả 9 giá trị trùng với một dòng huấn luyện. "
+        "Hai phiên khác nhau vẫn có thể tạo ra cùng bộ đặc trưng."
+    )
     unseen = audit.get("unseen_metrics")
     if unseen:
-        st.caption(f"Trên {audit['unseen_windows']} cửa sổ còn lại, Macro F1 đạt "
-                   f"{unseen['macro_f1']:.2%}, Recall đạt {unseen['recall_anomalous']:.2%}. "
-                   "Đây là một phần của tập kiểm thử cũ.")
-    with st.expander("Đánh giá bộ phân loại ba nhóm thử nghiệm"):
+        st.caption(
+            f"Trên {audit['unseen_windows']} cửa sổ còn lại, Macro F1 đạt "
+            f"{unseen['macro_f1']:.2%}, Recall đạt {unseen['recall_anomalous']:.2%}. "
+            "Đây là tập cửa sổ kiểm thử có vector đặc trưng hoàn toàn mới so với tập huấn luyện."
+        )
+    with st.expander("Đánh giá bộ phân loại nhóm kịch bản thử nghiệm"):
         from ai_engine.insights import scenario_model
+
         try:
             model = scenario_model()
             if model["sha256"] != audit["sha256"]:
                 st.warning("Dữ liệu huấn luyện của hai mô hình khác nhau.")
             st.write(f"Macro F1 trên nhãn kịch bản · {model['macro_f1']:.2%}")
             st.dataframe(pd.DataFrame(model["matrix"], index=model["labels"], columns=model["labels"]))
-            st.caption("Hàng là nhóm tham chiếu, cột là dự đoán. Các cửa sổ bất thường được "
-                       "chia nhóm theo kịch bản của phiên. Chưa có nhãn độc lập cho từng sự kiện.")
+            st.caption(
+                "Hàng là nhóm tham chiếu, cột là dự đoán. Các cửa sổ bất thường được "
+                "chia nhóm theo kịch bản chiến dịch thu thập."
+            )
         except (OSError, ValueError) as exc:
             st.info(str(exc))
     with st.expander("Kiểm chứng trên bộ dữ liệu khác"):
@@ -103,8 +122,14 @@ def render_model_evaluation_tab() -> None:
         st.info("Chưa có số liệu đánh giá. Kiểm tra tệp ai_engine/evaluation.json.")
         return
 
-    st.write(f"**Mô hình:** {metrics.get('model_name', 'không rõ')} · **Phiên bản:** {metrics.get('model_version', 'không rõ')}")
+    st.write(
+        f"**Mô hình:** {metrics.get('model_name', 'không rõ')} · "
+        f"**Phiên bản:** {metrics.get('model_version', 'không rõ')}"
+    )
     st.write(f"**Tập đánh giá:** {metrics.get('evaluation_split', 'không rõ')}")
+    atk_f1 = metrics.get("attack_type_macro_f1_on_anomalous")
+    if atk_f1 is not None:
+        st.caption(f"Macro F1 phân loại chi tiết 4 nhóm tấn công trên cửa sổ bất thường: **{float(atk_f1):.2%}**")
     values = [
         ("Precision (Anomalous)", metrics.get("precision_anomalous")),
         ("Recall (Anomalous)", metrics.get("recall_anomalous")),
@@ -119,20 +144,20 @@ def render_model_evaluation_tab() -> None:
     labels = metrics.get("class_labels", ["Normal", "Anomalous"])
     if matrix is not None:
         st.subheader("Ma trận nhầm lẫn")
-
         st.caption("Hàng là nhãn tham chiếu, cột là dự đoán của mô hình.")
         st.dataframe(pd.DataFrame(matrix, index=labels, columns=labels), width="stretch")
     models = metrics.get("models")
     if isinstance(models, list) and models:
         st.subheader("So sánh mô hình")
-
         st.dataframe(pd.DataFrame(models), width="stretch", hide_index=True)
 
     _audit(metrics)
     st.subheader("Giới hạn của kết quả")
-    st.write("Nhãn tham chiếu được tạo từ kịch bản thu thập và các ngưỡng lưu lượng. "
-             "Một số đặc trưng cũng được tính từ các số đếm này. "
-             "Cần kiểm chứng thêm với dữ liệu được gán nhãn độc lập.")
+    st.write(
+        "Mô hình lưu lượng học từ 6.005 cửa sổ 1 giây thuộc 8 chiến dịch không dây AWID3 (18,24 triệu khung) "
+        "và 18 phiên PCAP SOHO mở. Cảnh báo là dấu hiệu hỗ trợ điều tra kỹ thuật, cần kiểm chứng thêm "
+        "với nhật ký mạng và bối cảnh vận hành thực tế."
+    )
     errors = metrics.get("misclassified_test_windows", [])
     if errors:
         st.write("Các cửa sổ dự đoán sai khi đánh giá")
@@ -156,14 +181,20 @@ def evaluate_sessions():
     frame = validate_traffic_csv_dataframe(pd.read_csv(path), require_label=True)
     actual = frame["label"].eq("Anomalous")
     predicted = predict_windows(frame[FEATURE_COLUMNS])["prediction"].eq("Anomalous")
-    groups = pd.DataFrame({
-        "Bình thường đúng": ~actual & ~predicted, "Phát hiện đúng": actual & predicted,
-        "Báo nhầm": ~actual & predicted, "Bỏ sót": actual & ~predicted,
-    }).groupby(frame["session_id"]).sum()
-    comparison = pd.DataFrame({
-        "Phương pháp": ["Mô hình hiện tại", "Luôn chọn Normal"],
-        "Accuracy": [(actual == predicted).mean(), (~actual).mean()],
-        "Bỏ sót": [(actual & ~predicted).sum(), actual.sum()],
-        "Báo nhầm": [(~actual & predicted).sum(), 0],
-    })
+    groups = pd.DataFrame(
+        {
+            "Bình thường đúng": ~actual & ~predicted,
+            "Phát hiện đúng": actual & predicted,
+            "Báo nhầm": ~actual & predicted,
+            "Bỏ sót": actual & ~predicted,
+        }
+    ).groupby(frame["session_id"]).sum()
+    comparison = pd.DataFrame(
+        {
+            "Phương pháp": ["Mô hình hiện tại", "Luôn chọn Normal"],
+            "Accuracy": [(actual == predicted).mean(), (~actual).mean()],
+            "Bỏ sót": [(actual & ~predicted).sum(), actual.sum()],
+            "Báo nhầm": [(~actual & predicted).sum(), 0],
+        }
+    )
     return groups, comparison

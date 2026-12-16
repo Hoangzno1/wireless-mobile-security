@@ -1,19 +1,23 @@
-"""Validate uploaded traffic windows and packet captures before inference."""
+"""Validate uploaded traffic windows and packet captures before ML inference & SHAP explanation."""
 
 from __future__ import annotations
 
-from typing import Any
 import hashlib
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import streamlit as st
 
-from ai_engine.insights import advise, explain_window, scenario_model, scenario_predictions
 from ai_engine.feature_schema import (
-    FEATURE_COLUMNS, METADATA_COLUMNS, validate_traffic_csv_dataframe,
+    FEATURE_COLUMNS,
+    METADATA_COLUMNS,
+    validate_traffic_csv_dataframe,
 )
+from ai_engine.insights import advise, explain_window, scenario_model, scenario_predictions
+
+PCAP_SUFFIXES = {".pcap", ".pcapng", ".cap", ".wcap"}
 
 
 def read_traffic(name: str, raw: bytes) -> tuple[pd.DataFrame, str]:
@@ -21,20 +25,29 @@ def read_traffic(name: str, raw: bytes) -> tuple[pd.DataFrame, str]:
     if suffix == ".csv":
         frame = pd.read_csv(BytesIO(raw))
         mode = "CSV"
-    elif suffix in {".pcap", ".pcapng", ".cap", ".wcap"}:
-        from core.pcap_extractor import extract_windows_from_pcap
+        aps: list[dict[str, Any]] = []
+    elif suffix in PCAP_SUFFIXES:
+        from core.pcap_extractor import extract_windows_from_pcap, inspect_pcap_access_points
 
-        frame = extract_windows_from_pcap(raw, session_id="capture")
+        stem = Path(name).stem.strip() or "capture"
+        frame = extract_windows_from_pcap(raw, session_id=stem, anonymize_timestamps=False)
         if frame.empty:
             raise ValueError("Không có khung 802.11 hoặc Ethernet để phân tích.")
-        mode = frame.attrs["capture_mode"]
+        mode = str(frame.attrs.get("capture_mode", "802.11_monitor"))
+        try:
+            aps = inspect_pcap_access_points(raw)
+        except Exception:
+            aps = []
     else:
         raise ValueError("Định dạng tệp không được hỗ trợ.")
-    return validate_traffic_csv_dataframe(frame), mode
+    validated = validate_traffic_csv_dataframe(frame)
+    validated.attrs["capture_mode"] = mode
+    validated.attrs["pcap_aps"] = aps
+    return validated, mode
 
 
 def _predict(frame: pd.DataFrame) -> tuple[dict[str, Any] | None, str | None]:
-    """Giữ metadata để đối chiếu, chỉ đưa đặc trưng vào mô hình."""
+    """Giữ metadata để đối chiếu, chỉ đưa 9 đặc trưng vào mô hình."""
     try:
         from ai_engine.predictor import predict_windows
     except ImportError:
@@ -66,14 +79,22 @@ def _predict(frame: pd.DataFrame) -> tuple[dict[str, Any] | None, str | None]:
 
 
 def _explain(frame, output, result, fingerprint):
-    st.subheader("Vì sao mô hình dự đoán như vậy?")
+    st.subheader("Vì sao mô hình dự đoán như vậy? (Giải thích SHAP từng cửa sổ)")
     peak = int(output["anomalous_probability"].argmax())
-    index = int(st.number_input(
-        "Chọn dòng trong tệp, bắt đầu từ 1", min_value=1, max_value=len(output), value=peak + 1,
-        key=f"explain_{fingerprint.hex()}",
-    )) - 1
+    index = int(
+        st.number_input(
+            "Chọn dòng trong tệp, bắt đầu từ 1",
+            min_value=1,
+            max_value=len(output),
+            value=peak + 1,
+            key=f"explain_{fingerprint.hex()}",
+        )
+    ) - 1
     row = output.iloc[index]
-    st.text(f"{row['session_id']} · {row['window_start']} · {row['prediction']}")
+    atk_badge = ""
+    if "predicted_attack_type" in row and str(row["prediction"]).lower() == "anomalous":
+        atk_badge = f" · {row['predicted_attack_type']}"
+    st.text(f"{row['session_id']} · {row['window_start']} · {row['prediction']}{atk_badge}")
     try:
         info = explain_window(frame.iloc[[index]], result["model_version"])
     except (ValueError, OSError, RuntimeError) as exc:
@@ -83,20 +104,24 @@ def _explain(frame, output, result, fingerprint):
     table = pd.DataFrame(info["features"]).drop(columns="key")
     table.columns = ["Đặc trưng", "Giá trị", "Trung bình huấn luyện", "Đóng góp"]
     st.bar_chart(table, x="Đặc trưng", y="Đóng góp", horizontal=True, sort=False, height=310)
-    st.caption("Thanh dương đẩy dự đoán về bất thường, thanh âm về bình thường. "
-               f"Điểm nền {info['base']:.3f} cộng các đóng góp bằng {info['score']:.3f} "
-               "trên thang log-odds. Đây là ảnh hưởng trong mô hình, không chứng minh nguyên nhân.")
+    st.caption(
+        "Thanh dương đẩy dự đoán về bất thường, thanh âm về bình thường (tính theo giá trị SHAP của mô hình). "
+        f"Điểm nền {info['base']:.3f} cộng các đóng góp bằng {info['score']:.3f} "
+        "trên thang log-odds. Đây là ảnh hưởng trong mô hình, không chứng minh nguyên nhân."
+    )
     with st.expander("Xem giá trị và đóng góp của 9 đặc trưng"):
         st.dataframe(table, hide_index=True, width="stretch")
     if result.get("capture_mode") != "ethernet_managed":
         st.info(advise(info))
-        if st.checkbox("Thử phân loại theo ba nhóm kịch bản", key="scenario_preview"):
+        if st.checkbox("Thử phân loại theo nhóm kịch bản tham chiếu", key="scenario_preview"):
             try:
                 model = scenario_model()
                 label = scenario_predictions(frame.iloc[[index]], model)[0]
                 st.write(f"Nhóm gần nhất theo mô hình thử nghiệm · **{label}**")
-                st.caption("Nhãn nhóm dựa trên bối cảnh thu thập. Kết quả có thể khác bộ phân loại "
-                           "nhị phân và chưa đủ để xác nhận một loại tấn công.")
+                st.caption(
+                    "Nhãn nhóm dựa trên bối cảnh chiến dịch thu thập. Kết quả có thể khác bộ phân loại "
+                    "nhị phân và chưa đủ để xác nhận một loại tấn công."
+                )
             except (ValueError, OSError) as exc:
                 st.info(f"Không thể chạy mô hình thử nghiệm. {exc}")
 
@@ -106,8 +131,10 @@ def render_traffic_analyzer_tab() -> None:
     st.caption("Tệp lưu lượng được xử lý riêng, không tự gán cho AP ở bảng trên.")
     st.caption("Mỗi cửa sổ dài một giây. Mô hình chỉ sử dụng 9 đặc trưng, loại trừ mã phiên, thời gian và nhãn.")
     uploaded = st.file_uploader(
-        "Tải CSV, PCAP, PCAPNG, CAP hoặc WCAP", type=["csv", "pcap", "pcapng", "cap", "wcap"],
-        key="traffic_csv_upload", max_upload_size=32,
+        "Tải CSV, PCAP, PCAPNG, CAP hoặc WCAP",
+        type=["csv", "pcap", "pcapng", "cap", "wcap"],
+        key="traffic_csv_upload",
+        max_upload_size=64,
     )
     key = (uploaded.name, hashlib.sha256(uploaded.getbuffer()).digest()) if uploaded else None
     state = st.session_state
@@ -130,6 +157,12 @@ def render_traffic_analyzer_tab() -> None:
     if mode == "ethernet_managed":
         st.warning("Tệp Ethernet thiếu đặc trưng vô tuyến 802.11. Dự đoán chỉ để tham khảo.")
     st.success(f"{mode} · {len(frame):,} cửa sổ · {frame.session_id.nunique():,} phiên")
+
+    pcap_aps = frame.attrs.get("pcap_aps", [])
+    if pcap_aps:
+        with st.expander(f"Cấu hình bảo mật tầng 2 (RSN / 802.11w PMF / WPS) của {len(pcap_aps)} AP trong PCAP"):
+            st.dataframe(pd.DataFrame(pcap_aps), width="stretch", hide_index=True)
+
     st.dataframe(frame.head(20), width="stretch", hide_index=True)
     with st.expander("Định dạng đầu vào"):
         st.code(", ".join(METADATA_COLUMNS + FEATURE_COLUMNS), language="text")
@@ -147,10 +180,12 @@ def render_traffic_analyzer_tab() -> None:
                 peak = max(range(len(windows)), key=lambda i: windows[i].get("anomalous_probability", 0))
                 try:
                     explanation = explain_window(frame.iloc[[peak]], result["model_version"])
-                    result["advice"] = (f"Dòng {peak + 1} có xác suất bất thường cao nhất "
-                                        f"({explanation['probability']:.2%}). " + advise(explanation))
+                    result["advice"] = (
+                        f"Dòng {peak + 1} có xác suất bất thường cao nhất "
+                        f"({explanation['probability']:.2%}). " + advise(explanation)
+                    )
                 except (ValueError, OSError, RuntimeError):
-                    pass  # Explanations are optional for other model families.
+                    pass
             st.session_state["traffic_result"] = result
 
     result = st.session_state.get("traffic_result")
@@ -171,6 +206,16 @@ def render_traffic_analyzer_tab() -> None:
     m1.metric("Normal", normal_count)
     m2.metric("Anomalous", anomalous_count)
     m3.metric("Phiên bản mô hình", result.get("model_version", "unknown"))
+
+    if anomalous_count > 0 and "predicted_attack_type" in output.columns:
+        atk_counts = (
+            output.loc[output["prediction"].str.lower() == "anomalous", "predicted_attack_type"]
+            .value_counts()
+            .rename_axis("Nhóm bất thường dự đoán")
+            .reset_index(name="Số cửa sổ (1s)")
+        )
+        st.dataframe(atk_counts, width="stretch", hide_index=True)
+
     if "anomalous_probability" in output:
         st.caption("Xác suất bất thường theo thứ tự cửa sổ trong tệp")
         st.line_chart(output["anomalous_probability"], height=180)
@@ -179,3 +224,12 @@ def render_traffic_analyzer_tab() -> None:
     st.dataframe(display, width="stretch", hide_index=True)
     if "anomalous_probability" in output:
         _explain(frame, output, result, key[1])
+
+    try:
+        from ai_engine.predictor import compute_shap_importance
+
+        shap_summary = compute_shap_importance(frame[FEATURE_COLUMNS].copy())
+        with st.expander("Mức độ đóng góp đặc trưng toàn phiên theo SHAP — mean(|SHAP|)"):
+            st.dataframe(shap_summary, width="stretch", hide_index=True)
+    except Exception:
+        pass

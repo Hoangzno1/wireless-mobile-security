@@ -37,6 +37,15 @@ FEATURE_COLUMNS: List[str] = [
 TARGET_COLUMN: str = "label"
 CLASS_LABELS: List[str] = ["Normal", "Anomalous"]
 
+ATTACK_TYPE_COLUMN: str = "attack_type"
+ATTACK_TYPE_CLASSES: List[str] = [
+    "Normal",
+    "Deauth_Disassoc",
+    "Evil_Twin_RogueAP",
+    "KRACK_EAPOL",
+    "ARP_Injection_MITM",
+]
+
 
 @dataclass(frozen=True)
 class FeatureSpec:
@@ -245,5 +254,15 @@ def validate_traffic_csv_dataframe(
                 f"Chỉ chấp nhận {CLASS_LABELS}."
             )
         result[TARGET_COLUMN] = labels.reset_index(drop=True)
+
+    if ATTACK_TYPE_COLUMN in df.columns:
+        atk_types = df[ATTACK_TYPE_COLUMN].astype(str).str.strip()
+        invalid_atk = sorted(set(atk_types.unique()) - set(ATTACK_TYPE_CLASSES))
+        if invalid_atk:
+            raise ValueError(
+                f"Nhãn chi tiết '{ATTACK_TYPE_COLUMN}' không hợp lệ: {invalid_atk}. "
+                f"Chỉ chấp nhận {ATTACK_TYPE_CLASSES}."
+            )
+        result[ATTACK_TYPE_COLUMN] = atk_types.reset_index(drop=True)
 
     return result

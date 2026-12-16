@@ -1,6 +1,6 @@
 # Tài liệu Bàn giao Định dạng CSV Lưu lượng 802.11 (TV2 → TV3)
 
-Phiên bản lược đồ: **`80211-win1s-v1`** (định nghĩa trong [`ai_engine/feature_schema.py`](../../ai_engine/feature_schema.py)).
+Phiên bản lược đồ: **`80211-win1s-v2`** (định nghĩa trong [`ai_engine/feature_schema.py`](../../ai_engine/feature_schema.py)).
 
 Mỗi dòng trong tệp CSV đại diện cho **một cửa sổ thời gian cố định 1.0 giây** trong một phiên thu thập lưu lượng không dây IEEE 802.11. Toàn bộ dữ liệu mẫu đã được ẩn danh định danh mạng thật.
 
@@ -34,6 +34,16 @@ Mỗi dòng trong tệp CSV đại diện cho **một cửa sổ thời gian c�
 | Tên cột | Kiểu dữ liệu | Miền giá trị | Quy tắc sử dụng |
 | :--- | :--- | :--- | :--- |
 | `label` | `string` | `"Normal"` hoặc `"Anomalous"` | Chỉ dùng để huấn luyện và đánh giá mô hình; **không** đưa vào đầu vào `predict_windows()`. |
+| `attack_type` | `string` | `"Normal"`, `"Deauth_Disassoc"`, `"Evil_Twin_RogueAP"`, `"KRACK_EAPOL"`, `"ARP_Injection_MITM"` | (Tùy chọn) Nhãn đa lớp chi tiết dùng để huấn luyện bộ phân loại nhóm tấn công; **không** đưa vào đầu vào dự đoán. |
+
+### D. Đầu ra từ `predict_windows(features_df)`
+
+| Tên cột đầu ra | Kiểu | Mô tả |
+| :--- | :--- | :--- |
+| `prediction` | `string` | `"Normal"` hoặc `"Anomalous"` theo ngưỡng xác suất tối ưu OOF. |
+| `predicted_attack_type` | `string` | Nhóm tấn công cụ thể khi `prediction == "Anomalous"`, hoặc `"Normal"`. |
+| `anomalous_probability` | `float64` | Xác suất bất thường ước tính trong `[0.0, 1.0]`. |
+| `top_shap_factors` | `string` | Top 3 đặc trưng đóng góp mạnh nhất theo giá trị SHAP (`TreeExplainer`). |
 
 ---
 
@@ -46,6 +56,6 @@ Mỗi dòng trong tệp CSV đại diện cho **một cửa sổ thời gian c�
 
 ## 3. Ba tệp CSV mẫu phục vụ kiểm thử và demo giao diện Tab 2
 
-- [`sample_valid_traffic.csv`](sample_valid_traffic.csv): 12 cửa sổ hợp lệ thuộc 2 phiên kiểm thử ẩn danh (`sim-check-01`, `sim-check-02`), đủ metadata + 9 đặc trưng + `label`. *(Lưu ý: Tệp có tiền tố `sim-*` chỉ dùng kiểm thử giao diện, tách biệt hoàn toàn với tập huấn luyện/đánh giá).*
+- [`sample_valid_traffic.csv`](sample_valid_traffic.csv): 12 cửa sổ hợp lệ thuộc 2 phiên kiểm thử ẩn danh (`sim-check-normal-01`, `sim-check-attack-02`), đủ metadata + 9 đặc trưng + `label` + `attack_type`. *(Lưu ý: Tệp có tiền tố `sim-*` chỉ dùng kiểm thử giao diện, tách biệt hoàn toàn với tập huấn luyện/đánh giá).*
 - [`sample_missing_columns.csv`](sample_missing_columns.csv): Tệp cố tình lược bỏ 2 cột `deauth_ratio` và `rssi_std_dbm` để kiểm thử thông báo lỗi thiếu cột trên Tab 2.
-- [`test_heldout_sessions.csv`](test_heldout_sessions.csv): 124 cửa sổ thực nghiệm từ **6 phiên Held-out Test độc lập** (chưa từng xuất hiện trong tập Train), dùng để demo dự đoán thực tế và đối chiếu trường hợp dự đoán sai trên Tab 2.
+- [`test_heldout_sessions.csv`](test_heldout_sessions.csv): 1.232 cửa sổ thực tế từ **31 phiên Held-out Test độc lập** (bao phủ đủ 8 chiến dịch không dây AWID3 và 6 phiên PCAP SOHO, chưa từng xuất hiện trong tập Train), dùng để demo dự đoán thực tế và đối chiếu trường hợp dự đoán sai trên Tab 2 & Tab 4.

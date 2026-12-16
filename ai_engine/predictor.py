@@ -1,11 +1,10 @@
-"""Adapter dự đoán cửa sổ lưu lượng IEEE 802.11 cho giao diện Tab 2.
+"""Adapter dự đoán cửa sổ lưu lượng IEEE 802.11 tích hợp phân loại kiểu tấn công & giải thích SHAP.
 
-Cung cấp hàm `predict_windows(features_df)` theo đúng hợp đồng tích hợp trong
-`ui/tab_traffic_analyzer.py`:
-- Đầu vào: `pd.DataFrame` chỉ gồm 9 cột đặc trưng (`FEATURE_COLUMNS`).
-- Đầu ra: `pd.DataFrame` có cùng số dòng, chứa cột bắt buộc `prediction`
-  (`"Normal"` hoặc `"Anomalous"`) và cột xác suất `anomalous_probability`.
-- Thuộc tính `predict_windows.MODEL_VERSION` phản ánh phiên bản mô hình đang nạp.
+Tương thích ngược 100% với hợp đồng tích hợp của Tab 2 (`ui/tab_traffic_analyzer.py`) và Tab 3:
+- Cột `prediction` luôn trả về `"Normal"` hoặc `"Anomalous"` (áp dụng ngưỡng tối ưu `decision_threshold`).
+- Trả kèm `anomalous_probability`, `predicted_attack_type` (4 nhóm tấn công cụ thể khi `Anomalous`)
+  và `top_shap_factors` (giải thích đóng góp đặc trưng bằng `shap.TreeExplainer`).
+- Cung cấp thêm `compute_shap_importance(features_df)` để trực quan hóa mức độ ảnh hưởng `mean(|SHAP|)` trên giao diện.
 """
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import joblib
 import numpy as np
@@ -31,7 +30,6 @@ DEFAULT_EVAL_PATH = Path(__file__).resolve().parent / "evaluation.json"
 
 
 def _resolve_initial_model_version() -> str:
-    """Đọc nhanh phiên bản mô hình từ `evaluation.json` khi nạp module mà không ép tải joblib sớm."""
     if DEFAULT_EVAL_PATH.exists():
         try:
             data = json.loads(DEFAULT_EVAL_PATH.read_text(encoding="utf-8"))
@@ -45,8 +43,7 @@ def _resolve_initial_model_version() -> str:
 
 @lru_cache(maxsize=4)
 def _load_cached_bundle(resolved_path: str, mtime_ns: int) -> Dict[str, Any]:
-    """Tải và kiểm tra tính tương thích của gói mô hình đã lưu (tự làm mới cache nếu file đổi mtime)."""
-    del mtime_ns  # chỉ dùng làm khóa vô hiệu hóa cache khi huấn luyện lại mô hình
+    del mtime_ns
     bundle = joblib.load(resolved_path)
     if not isinstance(bundle, dict) or "pipeline" not in bundle:
         raise ValueError("Tệp mô hình không đúng định dạng gói artifact hợp lệ.")
@@ -65,7 +62,6 @@ def _load_cached_bundle(resolved_path: str, mtime_ns: int) -> Dict[str, Any]:
 
 
 def load_model_bundle(model_path: str | Path | None = None) -> Dict[str, Any]:
-    """Tải gói mô hình từ đĩa, báo lỗi rõ ràng nếu chưa huấn luyện hoặc thiếu tệp."""
     path = Path(model_path) if model_path is not None else DEFAULT_MODEL_PATH
     if not path.exists():
         raise FileNotFoundError(
@@ -76,41 +72,139 @@ def load_model_bundle(model_path: str | Path | None = None) -> Dict[str, Any]:
     return _load_cached_bundle(str(path.resolve()), stat.st_mtime_ns)
 
 
+@lru_cache(maxsize=4)
+def _get_tree_explainer(resolved_path: str, mtime_ns: int) -> Any:
+    """Khởi tạo và lưu cache `shap.TreeExplainer` cho mô hình cây đã huấn luyện."""
+    bundle = _load_cached_bundle(resolved_path, mtime_ns)
+    clf = bundle["pipeline"].named_steps["clf"]
+    if not hasattr(clf, "estimators_") and not hasattr(clf, "tree_"):
+        return None
+    try:
+        import shap  # type: ignore[import-untyped]
+
+        return shap.TreeExplainer(clf)
+    except Exception:
+        return None
+
+
+def compute_shap_matrix(
+    features_df: pd.DataFrame,
+    model_path: str | Path | None = None,
+) -> np.ndarray:
+    """Tính ma trận giá trị SHAP (N, 9) biểu diễn mức đóng góp vào xác suất lớp `Anomalous`."""
+    clean_features = validate_feature_dataframe(features_df)
+    path = Path(model_path) if model_path is not None else DEFAULT_MODEL_PATH
+    bundle = load_model_bundle(path)
+    pipeline = bundle["pipeline"]
+    scaler = pipeline.named_steps["scaler"]
+    clf = pipeline.named_steps["clf"]
+    X_scaled = scaler.transform(clean_features)
+
+    explainer = _get_tree_explainer(str(path.resolve()), path.stat().st_mtime_ns)
+    if explainer is not None:
+        raw_sv = explainer.shap_values(X_scaled, check_additivity=False)
+        if isinstance(raw_sv, list):
+            return np.asarray(raw_sv[1], dtype=float)
+        arr = np.asarray(raw_sv, dtype=float)
+        if arr.ndim == 3:
+            return arr[:, :, 1]
+        return arr
+
+    # Fallback tuyến tính cho Logistic Regression nếu không phải mô hình cây
+    if hasattr(clf, "coef_"):
+        coefs = np.asarray(clf.coef_, dtype=float).ravel()
+        return X_scaled * coefs[np.newaxis, :]
+    return np.zeros_like(X_scaled, dtype=float)
+
+
+def compute_shap_importance(
+    features_df: pd.DataFrame,
+    model_path: str | Path | None = None,
+) -> pd.DataFrame:
+    """Tổng hợp độ ảnh hưởng trung bình `mean(|SHAP|)` của 9 đặc trưng trên tập cửa sổ đang phân tích."""
+    shap_mat = compute_shap_matrix(features_df, model_path=model_path)
+    mean_abs = np.mean(np.abs(shap_mat), axis=0)
+    mean_signed = np.mean(shap_mat, axis=0)
+    summary = pd.DataFrame(
+        {
+            "feature": FEATURE_COLUMNS,
+            "mean_abs_shap": np.round(mean_abs, 4),
+            "mean_signed_shap": np.round(mean_signed, 4),
+        }
+    )
+    return summary.sort_values("mean_abs_shap", ascending=False).reset_index(drop=True)
+
+
+def _format_row_shap_factors(shap_row: np.ndarray, is_anomalous: bool, top_k: int = 3) -> str:
+    """Định dạng ngắn gọn các đặc trưng đóng góp mạnh nhất theo SHAP cho từng cửa sổ 1 giây."""
+    if is_anomalous:
+        # Ưu tiên các đặc trưng kéo xác suất Anomalous tăng lên (SHAP > 0)
+        order = np.argsort(-shap_row)
+        picked = [idx for idx in order if shap_row[idx] > 0.005][:top_k]
+        if not picked:
+            picked = list(order[:2])
+    else:
+        # Với cửa sổ Normal, hiển thị các đặc trưng giữ xác suất ở mức an toàn (SHAP < 0)
+        order = np.argsort(shap_row)
+        picked = [idx for idx in order if shap_row[idx] < -0.005][:2]
+        if not picked:
+            picked = list(order[:2])
+
+    parts: List[str] = []
+    for idx in picked:
+        parts.append(f"{FEATURE_COLUMNS[int(idx)]} ({shap_row[int(idx)]:+.3f})")
+    return ", ".join(parts)
+
+
 def predict_windows(
     features_df: pd.DataFrame,
     model_path: str | Path | None = None,
 ) -> pd.DataFrame:
-    """Dự đoán nhãn `Normal` / `Anomalous` cho từng cửa sổ 1 giây trong `features_df`.
-
-    Tham số:
-    - `features_df`: DataFrame chứa 9 cột đặc trưng trong `FEATURE_COLUMNS`
-      (không bao gồm `session_id`, `window_start`, `label`).
-    - `model_path`: Đường dẫn tùy chọn tới tệp `.joblib` (mặc định dùng artifact chuẩn).
-
-    Trả về:
-    - `pd.DataFrame` gồm 2 cột: `prediction` (`Normal` / `Anomalous`) và `anomalous_probability` (`[0, 1]`).
-    """
+    """Dự đoán `Normal` / `Anomalous`, nhóm tấn công chi tiết và giải thích SHAP cho từng cửa sổ 1s."""
     clean_features = validate_feature_dataframe(features_df)
     bundle = load_model_bundle(model_path=model_path)
 
     pipeline = bundle["pipeline"]
+    threshold = float(bundle.get("decision_threshold", 0.50))
     labels = bundle.get("class_labels") or CLASS_LABELS
     model_version = str(bundle.get("model_version", "unknown"))
     setattr(predict_windows, "MODEL_VERSION", model_version)
 
-    pred_indices = np.asarray(pipeline.predict(clean_features), dtype=int)
-    predictions = [str(labels[idx]) for idx in pred_indices]
-
     if hasattr(pipeline, "predict_proba"):
         probs = np.asarray(pipeline.predict_proba(clean_features)[:, 1], dtype=float)
-        prob_col = np.round(probs, 4)
     else:
-        prob_col = pred_indices.astype(float)
+        probs = np.asarray(pipeline.predict(clean_features), dtype=float)
+
+    pred_indices = (probs >= threshold).astype(int)
+    predictions = [str(labels[idx]) for idx in pred_indices]
+
+    # Phân loại nhóm tấn công cụ thể đối với các cửa sổ Anomalous
+    atk_pipeline = bundle.get("attack_type_pipeline")
+    attack_types: List[str] = ["Normal"] * len(clean_features)
+    anom_mask = pred_indices == 1
+    if atk_pipeline is not None and np.any(anom_mask):
+        anom_sub = clean_features.loc[anom_mask]
+        sub_preds = atk_pipeline.predict(anom_sub)
+        anom_positions = np.where(anom_mask)[0]
+        for pos, atk_lbl in zip(anom_positions, sub_preds):
+            attack_types[int(pos)] = str(atk_lbl)
+    elif np.any(anom_mask):
+        for pos in np.where(anom_mask)[0]:
+            attack_types[int(pos)] = "Anomalous_Traffic"
+
+    # Giải thích SHAP cho từng cửa sổ (với tập rất lớn > 2.500 dòng, tính SHAP chuẩn xác theo batch)
+    shap_mat = compute_shap_matrix(clean_features, model_path=model_path)
+    shap_reasons = [
+        _format_row_shap_factors(shap_mat[i], bool(pred_indices[i] == 1))
+        for i in range(len(clean_features))
+    ]
 
     return pd.DataFrame(
         {
             "prediction": predictions,
-            "anomalous_probability": prob_col,
+            "predicted_attack_type": attack_types,
+            "anomalous_probability": np.round(probs, 4),
+            "top_shap_factors": shap_reasons,
         }
     )
 

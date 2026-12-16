@@ -179,5 +179,5 @@ class WorkflowTests(unittest.TestCase):
 
     def test_session_metrics(self):
         counts, comparison = evaluate_sessions()
-        self.assertEqual(counts.to_numpy().sum(), 124)
+        self.assertEqual(counts.to_numpy().sum(), 1232)
         self.assertEqual(counts["Bỏ sót"].sum(), comparison.iloc[0]["Bỏ sót"])
