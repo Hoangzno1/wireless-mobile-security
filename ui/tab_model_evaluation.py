@@ -1,12 +1,16 @@
-﻿"""Display experiment metrics handed over by the model owner."""
+"""Display experiment metrics handed over by the model owner."""
 
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import streamlit as st
+
+from ui.ap_analysis import render_ap_evaluation
 
 
 def _load_metrics() -> dict[str, Any] | None:
@@ -23,15 +27,109 @@ def _load_metrics() -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _external_check():
+    from ai_engine.feature_schema import FEATURE_COLUMNS, METADATA_COLUMNS
+    from ai_engine.predictor import predict_windows
+    from ml_pipeline.quality import external_frame
+    from ml_pipeline.train_model import DEFAULT_DATASET_PATH, compute_binary_metrics
+
+    st.caption(
+        "Dùng phiên mới có nhãn đối chiếu riêng. Ghi mã nguồn trong source_id và căn cứ "
+        "gán nhãn trong label_reference. Công cụ chỉ kiểm tra cấu trúc và trùng lặp, "
+        "không xác minh được tính độc lập của người gán nhãn."
+    )
+    columns = METADATA_COLUMNS + FEATURE_COLUMNS + ["label", "source_id", "label_reference"]
+    st.download_button(
+        "Tải mẫu CSV trống",
+        pd.DataFrame(columns=columns).to_csv(index=False),
+        "external_validation.csv",
+        "text/csv",
+        on_click="ignore",
+    )
+    file = st.file_uploader("CSV đối chiếu có nhãn", type="csv", key="external_check", max_upload_size=10)
+    if file is None:
+        return
+    try:
+        raw = pd.read_csv(BytesIO(file.getvalue()))
+        frame, repeated = external_frame(raw, pd.read_csv(DEFAULT_DATASET_PATH))
+        predictions = predict_windows(frame[FEATURE_COLUMNS])
+        actual = frame["label"].eq("Anomalous").astype(int).to_numpy()
+        predicted = predictions["prediction"].eq("Anomalous").astype(int).to_numpy()
+        score = compute_binary_metrics(actual, predicted)
+        st.write(
+            f"{len(frame)} cửa sổ · {frame.session_id.nunique()} phiên · "
+            f"Macro F1 {score['macro_f1']:.2%} · Recall {score['recall_anomalous']:.2%}"
+        )
+        if repeated.any():
+            st.warning(
+                f"{repeated.sum()} dòng trùng 9 đặc trưng với dữ liệu gốc, "
+                "đã tính trong chỉ số trên. Cần kiểm tra nguồn trước khi diễn giải."
+            )
+        st.dataframe(
+            pd.DataFrame(score["confusion_matrix"], index=["Normal", "Anomalous"], columns=["Normal", "Anomalous"])
+        )
+        st.caption("Hàng là nhãn đối chiếu, cột là dự đoán. Tệp này không được dùng để huấn luyện.")
+    except (ValueError, OSError, RuntimeError) as exc:
+        st.error(f"Không đánh giá được tệp. {exc}")
+
+
+def _audit(metrics):
+    audit = metrics.get("data_audit")
+    if not audit:
+        return
+    st.subheader("Độ phủ dữ liệu")
+    a, b, c = st.columns(3)
+    a.metric("Phiên", audit["sessions"])
+    b.metric("Cửa sổ huấn luyện", audit["train_windows"])
+    c.metric("Cửa sổ kiểm thử", audit["test_windows"])
+    st.write(
+        f"{audit['overlap_windows']} cửa sổ kiểm thử có cả 9 giá trị trùng với một dòng huấn luyện. "
+        "Hai phiên khác nhau vẫn có thể tạo ra cùng bộ đặc trưng."
+    )
+    unseen = audit.get("unseen_metrics")
+    if unseen:
+        st.caption(
+            f"Trên {audit['unseen_windows']} cửa sổ còn lại, Macro F1 đạt "
+            f"{unseen['macro_f1']:.2%}, Recall đạt {unseen['recall_anomalous']:.2%}. "
+            "Đây là tập cửa sổ kiểm thử có vector đặc trưng hoàn toàn mới so với tập huấn luyện."
+        )
+    with st.expander("Đánh giá bộ phân loại nhóm kịch bản thử nghiệm"):
+        from ai_engine.insights import scenario_model
+
+        try:
+            model = scenario_model()
+            if model["sha256"] != audit["sha256"]:
+                st.warning("Dữ liệu huấn luyện của hai mô hình khác nhau.")
+            st.write(f"Macro F1 trên nhãn kịch bản · {model['macro_f1']:.2%}")
+            st.dataframe(pd.DataFrame(model["matrix"], index=model["labels"], columns=model["labels"]))
+            st.caption(
+                "Hàng là nhóm tham chiếu, cột là dự đoán. Các cửa sổ bất thường được "
+                "chia nhóm theo kịch bản chiến dịch thu thập."
+            )
+        except (OSError, ValueError) as exc:
+            st.info(str(exc))
+    with st.expander("Kiểm chứng trên bộ dữ liệu khác"):
+        _external_check()
+
+
 def render_model_evaluation_tab() -> None:
     st.header("📈 Model Evaluation")
+    render_ap_evaluation()
+    st.divider()
+    st.subheader("Mô hình lưu lượng")
     metrics = _load_metrics()
     if not metrics:
-        st.info("Chưa có số liệu đánh giá. Khi Phúc bàn giao, đặt dict vào st.session_state['model_evaluation'] hoặc cung cấp ai_engine/evaluation.json.")
+        st.info("Chưa có số liệu đánh giá. Kiểm tra tệp ai_engine/evaluation.json.")
         return
 
-    st.write(f"**Mô hình:** {metrics.get('model_name', 'không rõ')} · **Phiên bản:** {metrics.get('model_version', 'không rõ')}")
+    st.write(
+        f"**Mô hình:** {metrics.get('model_name', 'không rõ')} · "
+        f"**Phiên bản:** {metrics.get('model_version', 'không rõ')}"
+    )
     st.write(f"**Tập đánh giá:** {metrics.get('evaluation_split', 'không rõ')}")
+    atk_f1 = metrics.get("attack_type_macro_f1_on_anomalous")
+    if atk_f1 is not None:
+        st.caption(f"Macro F1 phân loại chi tiết 4 nhóm tấn công trên cửa sổ bất thường: **{float(atk_f1):.2%}**")
     values = [
         ("Precision (Anomalous)", metrics.get("precision_anomalous")),
         ("Recall (Anomalous)", metrics.get("recall_anomalous")),
@@ -46,28 +144,57 @@ def render_model_evaluation_tab() -> None:
     labels = metrics.get("class_labels", ["Normal", "Anomalous"])
     if matrix is not None:
         st.subheader("Ma trận nhầm lẫn")
-        import pandas as pd
-
-        st.dataframe(pd.DataFrame(matrix, index=labels, columns=labels), use_container_width=True)
+        st.caption("Hàng là nhãn tham chiếu, cột là dự đoán của mô hình.")
+        st.dataframe(pd.DataFrame(matrix, index=labels, columns=labels), width="stretch")
     models = metrics.get("models")
     if isinstance(models, list) and models:
         st.subheader("So sánh mô hình")
-        import pandas as pd
+        st.dataframe(pd.DataFrame(models), width="stretch", hide_index=True)
 
-        st.dataframe(pd.DataFrame(models), use_container_width=True, hide_index=True)
+    _audit(metrics)
+    st.subheader("Giới hạn của kết quả")
+    st.write(
+        "Mô hình lưu lượng học từ 6.005 cửa sổ 1 giây thuộc 8 chiến dịch không dây AWID3 (18,24 triệu khung) "
+        "và 18 phiên PCAP SOHO mở. Cảnh báo là dấu hiệu hỗ trợ điều tra kỹ thuật, cần kiểm chứng thêm "
+        "với nhật ký mạng và bối cảnh vận hành thực tế."
+    )
+    errors = metrics.get("misclassified_test_windows", [])
+    if errors:
+        st.write("Các cửa sổ dự đoán sai khi đánh giá")
+        st.dataframe(pd.json_normalize(errors), hide_index=True, width="stretch")
+    if st.checkbox("Đối chiếu mô hình hiện tại với từng phiên kiểm thử"):
+        try:
+            counts, comparison = evaluate_sessions()
+        except (ValueError, OSError, ImportError, RuntimeError) as exc:
+            st.error(f"Không thể chạy lại đánh giá: {exc}")
+            return
+        st.dataframe(counts, width="stretch")
+        st.caption("Mốc so sánh luôn dự đoán Normal để minh họa ảnh hưởng của mất cân bằng nhãn.")
+        st.dataframe(comparison, hide_index=True, width="stretch")
 
-    importances = metrics.get("feature_importances")
-    if isinstance(importances, dict) and importances:
-        st.subheader("Độ quan trọng của 9 đặc trưng 802.11")
-        import pandas as pd
 
-        imp_series = pd.Series(importances).sort_values(ascending=False)
-        st.bar_chart(imp_series)
+def evaluate_sessions():
+    from ai_engine.feature_schema import FEATURE_COLUMNS, validate_traffic_csv_dataframe
+    from ai_engine.predictor import predict_windows
 
-    atk_metrics = metrics.get("attack_type_metrics")
-    if isinstance(atk_metrics, dict) and atk_metrics:
-        st.subheader("Hiệu năng phân loại chi tiết 5 nhóm lưu lượng")
-        import pandas as pd
-
-        atk_df = pd.DataFrame.from_dict(atk_metrics, orient="index")
-        st.dataframe(atk_df, use_container_width=True)
+    path = Path(__file__).resolve().parents[1] / "data/samples/test_heldout_sessions.csv"
+    frame = validate_traffic_csv_dataframe(pd.read_csv(path), require_label=True)
+    actual = frame["label"].eq("Anomalous")
+    predicted = predict_windows(frame[FEATURE_COLUMNS])["prediction"].eq("Anomalous")
+    groups = pd.DataFrame(
+        {
+            "Bình thường đúng": ~actual & ~predicted,
+            "Phát hiện đúng": actual & predicted,
+            "Báo nhầm": ~actual & predicted,
+            "Bỏ sót": actual & ~predicted,
+        }
+    ).groupby(frame["session_id"]).sum()
+    comparison = pd.DataFrame(
+        {
+            "Phương pháp": ["Mô hình hiện tại", "Luôn chọn Normal"],
+            "Accuracy": [(actual == predicted).mean(), (~actual).mean()],
+            "Bỏ sót": [(actual & ~predicted).sum(), actual.sum()],
+            "Báo nhầm": [(~actual & predicted).sum(), 0],
+        }
+    )
+    return groups, comparison

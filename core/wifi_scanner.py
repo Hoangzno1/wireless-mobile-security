@@ -38,6 +38,7 @@ class WiFiNetwork:
     pmf_status: str = "Unknown"
     wps_status: str = "Unknown"
     source: str = "live_netsh"
+    wps_advertised: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -84,8 +85,6 @@ def parse_netsh_output(raw_output: str) -> List[WiFiNetwork]:
             return
         auth_norm = normalize_auth(current_auth)
         enc_norm = normalize_encryption(current_enc)
-        pmf_norm = "Unknown"
-        wps_norm = normalize_wps(None)
 
         sig_pct = int(current_bssid_data.get("signal_percent", 0))
         ch = int(current_bssid_data.get("channel", 0))
@@ -102,8 +101,6 @@ def parse_netsh_output(raw_output: str) -> List[WiFiNetwork]:
                 radio_type=current_bssid_data.get("radio_type", "Unknown"),
                 band=band,
                 channel=ch,
-                pmf_status=pmf_norm,
-                wps_status=wps_norm,
                 source="live_netsh",
             )
         )
@@ -179,7 +176,35 @@ def parse_netsh_output(raw_output: str) -> List[WiFiNetwork]:
     return networks
 
 
+def scan_wifi_windows_with_status(timeout: int = 10) -> Tuple[List[WiFiNetwork], Optional[str], Optional[str]]:
+    """Return networks, a read error and a separate Windows refresh warning."""
+    from core.windows_refresh import refresh_wifi_windows
+    from core.windows_bss import read_security
+
+    warning = refresh_wifi_windows()
+    networks, error = _read_windows_networks(timeout)
+    if networks:
+        records, bss_warning = read_security()
+        for ap in networks:
+            info = records.get(ap.bssid.lower())
+            if info:
+                ap.pmf_status, ap.wps_status, ap.wps_advertised = info
+        if bss_warning:
+            warning = " ".join(filter(None, (warning, bss_warning)))
+    return networks, error, warning
+
+
 def scan_wifi_windows(timeout: int = 10) -> Tuple[List[WiFiNetwork], Optional[str]]:
+    """Request a fresh scan while preserving the original two-value API."""
+    import warnings
+
+    networks, error, warning = scan_wifi_windows_with_status(timeout)
+    if warning and not error:
+        warnings.warn(warning + " Danh sách có thể chưa cập nhật.", RuntimeWarning, stacklevel=2)
+    return networks, error
+
+
+def _read_windows_networks(timeout: int = 10) -> Tuple[List[WiFiNetwork], Optional[str]]:
     """Quét WiFi trực tiếp trên Windows bằng `netsh wlan show networks mode=bssid`.
 
     Returns:

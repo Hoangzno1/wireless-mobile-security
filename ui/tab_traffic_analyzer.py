@@ -1,43 +1,67 @@
-"""CSV and direct PCAP/PCAPNG upload, RSN/WPS audit, ML prediction, and SHAP interface (Tab 2)."""
+"""Validate uploaded traffic windows and packet captures before ML inference & SHAP explanation."""
 
 from __future__ import annotations
 
 import hashlib
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
-from ai_engine.feature_schema import FEATURE_COLUMNS, METADATA_COLUMNS
-from ai_engine.predictor import ATTACK_TYPE_LABELS_VI, explain_windows_shap
-from core.pcap_extractor import extract_windows_from_pcap, inspect_pcap_access_points
+from ai_engine.feature_schema import (
+    FEATURE_COLUMNS,
+    METADATA_COLUMNS,
+    validate_traffic_csv_dataframe,
+)
+from ai_engine.insights import advise, explain_window, scenario_model, scenario_predictions
 
-TARGET_COLUMN = "label"
-PCAP_EXTENSIONS = (".pcap", ".pcapng", ".cap", ".wcap")
+PCAP_SUFFIXES = {".pcap", ".pcapng", ".cap", ".wcap"}
+
+
+def read_traffic(name: str, raw: bytes) -> tuple[pd.DataFrame, str]:
+    suffix = Path(name).suffix.lower()
+    if suffix == ".csv":
+        frame = pd.read_csv(BytesIO(raw))
+        mode = "CSV"
+        aps: list[dict[str, Any]] = []
+    elif suffix in PCAP_SUFFIXES:
+        from core.pcap_extractor import extract_windows_from_pcap, inspect_pcap_access_points
+
+        stem = Path(name).stem.strip() or "capture"
+        frame = extract_windows_from_pcap(raw, session_id=stem, anonymize_timestamps=False)
+        if frame.empty:
+            raise ValueError("Không có khung 802.11 hoặc Ethernet để phân tích.")
+        mode = str(frame.attrs.get("capture_mode", "802.11_monitor"))
+        try:
+            aps = inspect_pcap_access_points(raw)
+        except Exception:
+            aps = []
+    else:
+        raise ValueError("Định dạng tệp không được hỗ trợ.")
+    validated = validate_traffic_csv_dataframe(frame)
+    validated.attrs["capture_mode"] = mode
+    validated.attrs["pcap_aps"] = aps
+    return validated, mode
 
 
 def _predict(frame: pd.DataFrame) -> tuple[dict[str, Any] | None, str | None]:
-    """Call the predictor adapter and return normalized session_state payload."""
+    """Giữ metadata để đối chiếu, chỉ đưa 9 đặc trưng vào mô hình."""
     try:
         from ai_engine.predictor import predict_windows
     except ImportError:
-        return (
-            None,
-            "Chưa có mô hình/predictor. Dữ liệu đã được kiểm tra; hãy tích hợp ai_engine.predictor.predict_windows(df).",
-        )
+        return None, "Không tải được bộ dự đoán. Hãy kiểm tra các thư viện trong requirements.txt."
     try:
-        feature_slice = frame[FEATURE_COLUMNS].copy()
-        result = predict_windows(feature_slice)
+        result = predict_windows(frame[FEATURE_COLUMNS].copy())
     except Exception as exc:  # surface model and schema failures in the UI
         return None, f"Dự đoán thất bại: {exc}"
-
     if isinstance(result, pd.DataFrame):
         output = result.copy()
         if "prediction" not in output.columns:
             return None, "Predictor phải trả về DataFrame có cột prediction."
         if len(output) != len(frame):
-            return None, "Predictor phải trả về một dự đoán cho mỗi dòng dữ liệu."
+            return None, "Số dự đoán không khớp với số dòng dữ liệu."
         metadata = frame[METADATA_COLUMNS].reset_index(drop=True)
         output = pd.concat([metadata, output.reset_index(drop=True)], axis=1)
         windows = output.to_dict(orient="records")
@@ -47,7 +71,6 @@ def _predict(frame: pd.DataFrame) -> tuple[dict[str, Any] | None, str | None]:
         model_version = result.get("model_version", "unknown")
     else:
         return None, "Predictor phải trả về DataFrame prediction hoặc dict có danh sách windows."
-
     return {
         "source": st.session_state.get("traffic_source", "uploaded.csv"),
         "model_version": str(model_version),
@@ -55,141 +78,128 @@ def _predict(frame: pd.DataFrame) -> tuple[dict[str, Any] | None, str | None]:
     }, None
 
 
-def _clear_traffic_state() -> None:
-    for key in ("traffic_result", "traffic_source", "traffic_pcap_aps", "traffic_capture_mode"):
-        st.session_state.pop(key, None)
-
-
-def _load_uploaded_traffic(uploaded: Any) -> tuple[pd.DataFrame | None, str | None]:
-    """Parse either a CSV feature file or a raw 802.11 PCAP/PCAPNG/CAP/WCAP capture."""
-    raw_bytes = uploaded.getvalue()
-    fingerprint = hashlib.sha256(raw_bytes).hexdigest()
-    if st.session_state.get("traffic_upload_fingerprint") != fingerprint:
-        _clear_traffic_state()
-        st.session_state["traffic_upload_fingerprint"] = fingerprint
-    st.session_state["traffic_source"] = uploaded.name
-
-    suffix = Path(uploaded.name).suffix.lower()
-    if suffix in PCAP_EXTENSIONS:
-        session_slug = Path(uploaded.name).stem.replace(" ", "_")[:32] or "pcap_session"
-        try:
-            aps = inspect_pcap_access_points(raw_bytes)
-            frame = extract_windows_from_pcap(raw_bytes, session_id=session_slug)
-        except Exception as exc:
-            return None, f"Không đọc được tệp bắt gói {suffix}: {exc}"
-        if frame.empty:
-            return None, "Tệp bắt gói không chứa khung 802.11 hoặc Ethernet hợp lệ nào."
-        st.session_state["traffic_pcap_aps"] = aps
-        st.session_state["traffic_capture_mode"] = frame.attrs.get("capture_mode", "802.11_monitor")
-        return frame, None
-
+def _explain(frame, output, result, fingerprint):
+    st.subheader("Vì sao mô hình dự đoán như vậy? (Giải thích SHAP từng cửa sổ)")
+    peak = int(output["anomalous_probability"].argmax())
+    index = int(
+        st.number_input(
+            "Chọn dòng trong tệp, bắt đầu từ 1",
+            min_value=1,
+            max_value=len(output),
+            value=peak + 1,
+            key=f"explain_{fingerprint.hex()}",
+        )
+    ) - 1
+    row = output.iloc[index]
+    atk_badge = ""
+    if "predicted_attack_type" in row and str(row["prediction"]).lower() == "anomalous":
+        atk_badge = f" · {row['predicted_attack_type']}"
+    st.text(f"{row['session_id']} · {row['window_start']} · {row['prediction']}{atk_badge}")
     try:
-        frame = pd.read_csv(uploaded)
-    except (pd.errors.EmptyDataError, UnicodeDecodeError, pd.errors.ParserError) as exc:
-        return None, f"Không đọc được CSV: {exc}"
-
-    if frame.empty:
-        return None, "Tệp CSV không có dòng dữ liệu."
-
-    required = METADATA_COLUMNS + FEATURE_COLUMNS
-    missing = [column for column in required if column not in frame.columns]
-    if missing:
-        return None, "CSV thiếu cột bắt buộc: " + ", ".join(missing)
-
-    invalid = []
-    for column in FEATURE_COLUMNS:
-        converted = pd.to_numeric(frame[column], errors="coerce")
-        if converted.isna().any():
-            invalid.append(column)
-        frame[column] = converted
-    if invalid:
-        return None, "Có giá trị rỗng hoặc không phải số trong cột: " + ", ".join(invalid)
-    if frame[METADATA_COLUMNS].isna().any().any():
-        return None, "session_id và window_start không được để trống."
-
-    st.session_state.pop("traffic_pcap_aps", None)
-    st.session_state.pop("traffic_capture_mode", None)
-    return frame, None
+        info = explain_window(frame.iloc[[index]], result["model_version"])
+    except (ValueError, OSError, RuntimeError) as exc:
+        st.info(str(exc))
+        return
+    st.write(f"Xác suất bất thường ước tính **{info['probability']:.2%}**")
+    table = pd.DataFrame(info["features"]).drop(columns="key")
+    table.columns = ["Đặc trưng", "Giá trị", "Trung bình huấn luyện", "Đóng góp"]
+    st.bar_chart(table, x="Đặc trưng", y="Đóng góp", horizontal=True, sort=False, height=310)
+    st.caption(
+        "Thanh dương đẩy dự đoán về bất thường, thanh âm về bình thường (tính theo giá trị SHAP của mô hình). "
+        f"Điểm nền {info['base']:.3f} cộng các đóng góp bằng {info['score']:.3f} "
+        "trên thang log-odds. Đây là ảnh hưởng trong mô hình, không chứng minh nguyên nhân."
+    )
+    with st.expander("Xem giá trị và đóng góp của 9 đặc trưng"):
+        st.dataframe(table, hide_index=True, width="stretch")
+    if result.get("capture_mode") != "ethernet_managed":
+        st.info(advise(info))
+        if st.checkbox("Thử phân loại theo nhóm kịch bản tham chiếu", key="scenario_preview"):
+            try:
+                model = scenario_model()
+                label = scenario_predictions(frame.iloc[[index]], model)[0]
+                st.write(f"Nhóm gần nhất theo mô hình thử nghiệm · **{label}**")
+                st.caption(
+                    "Nhãn nhóm dựa trên bối cảnh chiến dịch thu thập. Kết quả có thể khác bộ phân loại "
+                    "nhị phân và chưa đủ để xác nhận một loại tấn công."
+                )
+            except (ValueError, OSError) as exc:
+                st.info(f"Không thể chạy mô hình thử nghiệm. {exc}")
 
 
 def render_traffic_analyzer_tab() -> None:
-    st.header("📊 AI Traffic Analyzer")
-    st.caption(
-        "Hỗ trợ tải trực tiếp tệp bắt gói thực tế (.pcap / .pcapng / .cap / .wcap) "
-        "hoặc tệp CSV đặc trưng cửa sổ 1 giây. Bảng kết quả tích hợp phân loại mối đe dọa & giải thích SHAP."
-    )
-
+    st.header("Phân tích lưu lượng từ tệp · tùy chọn")
+    st.caption("Tệp lưu lượng được xử lý riêng, không tự gán cho AP ở bảng trên.")
+    st.caption("Mỗi cửa sổ dài một giây. Mô hình chỉ sử dụng 9 đặc trưng, loại trừ mã phiên, thời gian và nhãn.")
     uploaded = st.file_uploader(
-        "Tải tệp bắt gói Wi-Fi (.pcap/.pcapng/.cap) hoặc CSV đặc trưng lưu lượng",
+        "Tải CSV, PCAP, PCAPNG, CAP hoặc WCAP",
         type=["csv", "pcap", "pcapng", "cap", "wcap"],
         key="traffic_csv_upload",
+        max_upload_size=64,
     )
+    key = (uploaded.name, hashlib.sha256(uploaded.getbuffer()).digest()) if uploaded else None
+    state = st.session_state
+    if key is None or state.get("traffic_upload_fingerprint") != key:
+        for field in ("traffic_result", "traffic_source", "traffic_input", "traffic_upload_fingerprint"):
+            state.pop(field, None)
     if uploaded is None:
-        _clear_traffic_state()
-        st.info("Chưa phân tích lưu lượng. Bạn có thể kéo thả file `.pcap` bắt từ Wireshark / macOS Sniffer hoặc chọn file CSV trong `data/samples/`.")
+        st.info("Chưa phân tích lưu lượng.")
         return
 
-    frame, load_err = _load_uploaded_traffic(uploaded)
-    if load_err or frame is None:
-        st.session_state.pop("traffic_result", None)
-        st.error(load_err or "Không đọc được dữ liệu tải lên.")
-        if load_err and "thiếu cột bắt buộc" in load_err:
-            st.caption("Cột label là tùy chọn và không được đưa vào đầu vào dự đoán.")
-        return
+    if "traffic_input" not in state:
+        try:
+            state["traffic_input"] = read_traffic(uploaded.name, uploaded.getvalue())
+        except Exception as exc:
+            st.error(f"Không đọc được tệp: {exc}")
+            return
+        state["traffic_upload_fingerprint"] = key
+        state["traffic_source"] = uploaded.name
+    frame, mode = state["traffic_input"]
+    if mode == "ethernet_managed":
+        st.warning("Tệp Ethernet thiếu đặc trưng vô tuyến 802.11. Dự đoán chỉ để tham khảo.")
+    st.success(f"{mode} · {len(frame):,} cửa sổ · {frame.session_id.nunique():,} phiên")
 
-    capture_mode = st.session_state.get("traffic_capture_mode")
-    pcap_aps = st.session_state.get("traffic_pcap_aps")
-    if capture_mode:
-        if capture_mode == "ethernet_managed":
-            st.warning(
-                "Tệp bắt gói ở chế độ Ethernet/Managed Mode (không bật 802.11 Monitor Mode): "
-                "các chỉ số khung quản lý 802.11 (`deauth_ratio`, `beacon_ratio`, `rssi_std_dbm`) sẽ bằng `0.0`."
-            )
-        st.success(
-            f"Đã bóc tách tệp bắt gói `{uploaded.name}` ({capture_mode}): "
-            f"{len(frame):,} cửa sổ 1 giây."
-        )
-        if pcap_aps:
-            with st.expander(f"Cấu hình bảo mật thực tế của {len(pcap_aps)} Access Point bóc từ Beacon/Probe (RSN IE & WPS IE)", expanded=True):
-                ap_df = pd.DataFrame(pcap_aps)
-                st.dataframe(ap_df, use_container_width=True, hide_index=True)
-        st.download_button(
-            "Tải bảng 9 đặc trưng đã trích xuất (.csv)",
-            data=frame[METADATA_COLUMNS + FEATURE_COLUMNS].to_csv(index=False).encode("utf-8"),
-            file_name=f"{Path(uploaded.name).stem}_windows.csv",
-            mime="text/csv",
-        )
-    else:
-        st.success(f"CSV hợp lệ: {len(frame):,} cửa sổ, {frame.session_id.nunique():,} phiên.")
+    pcap_aps = frame.attrs.get("pcap_aps", [])
+    if pcap_aps:
+        with st.expander(f"Cấu hình bảo mật tầng 2 (RSN / 802.11w PMF / WPS) của {len(pcap_aps)} AP trong PCAP"):
+            st.dataframe(pd.DataFrame(pcap_aps), width="stretch", hide_index=True)
 
-    st.dataframe(frame.head(20), use_container_width=True, hide_index=True)
-    with st.expander("Định dạng 9 đặc trưng đầu vào"):
+    st.dataframe(frame.head(20), width="stretch", hide_index=True)
+    with st.expander("Định dạng đầu vào"):
         st.code(", ".join(METADATA_COLUMNS + FEATURE_COLUMNS), language="text")
         st.caption("Không đưa session_id, window_start hoặc label vào đặc trưng của mô hình.")
 
-    if st.button("Phân tích lưu lượng bằng AI", type="primary", key="traffic_predict_button"):
+    if st.button("Phân tích lưu lượng", type="primary", key="traffic_predict_button"):
         st.session_state.pop("traffic_result", None)
         result, error = _predict(frame)
         if error:
             st.error(error)
         else:
+            result["capture_mode"] = mode
+            if mode != "ethernet_managed" and result["windows"]:
+                windows = result["windows"]
+                peak = max(range(len(windows)), key=lambda i: windows[i].get("anomalous_probability", 0))
+                try:
+                    explanation = explain_window(frame.iloc[[peak]], result["model_version"])
+                    result["advice"] = (
+                        f"Dòng {peak + 1} có xác suất bất thường cao nhất "
+                        f"({explanation['probability']:.2%}). " + advise(explanation)
+                    )
+                except (ValueError, OSError, RuntimeError):
+                    pass
             st.session_state["traffic_result"] = result
 
     result = st.session_state.get("traffic_result")
     if not result:
-        st.info("Nhấn nút **Phân tích lưu lượng bằng AI** ở trên để chạy mô hình dự đoán & giải thích SHAP.")
+        st.info("Nhấn Phân tích lưu lượng để xem kết quả.")
         return
-
     windows = result.get("windows", [])
     output = pd.DataFrame(windows)
     if output.empty or "prediction" not in output.columns:
         st.error("Kết quả predictor rỗng hoặc thiếu cột prediction.")
         st.session_state.pop("traffic_result", None)
         return
-
     output["prediction"] = output["prediction"].astype(str)
     st.session_state["traffic_result"] = result
-
     normal_count = int((output["prediction"].str.lower() == "normal").sum())
     anomalous_count = int((output["prediction"].str.lower() == "anomalous").sum())
     m1, m2, m3 = st.columns(3)
@@ -197,25 +207,29 @@ def render_traffic_analyzer_tab() -> None:
     m2.metric("Anomalous", anomalous_count)
     m3.metric("Phiên bản mô hình", result.get("model_version", "unknown"))
 
-    if anomalous_count > 0 and "attack_type" in output.columns:
-        anom_sub = output[output["prediction"].str.lower() == "anomalous"]
-        atk_counts = anom_sub["attack_type"].value_counts().to_dict()
-        summary_parts = [
-            f"**{ATTACK_TYPE_LABELS_VI.get(k, k)}** (`{k}`): {v}s"
-            for k, v in atk_counts.items()
-        ]
-        st.warning("Phân loại dấu hiệu bất thường phát hiện được: " + " · ".join(summary_parts))
+    if anomalous_count > 0 and "predicted_attack_type" in output.columns:
+        atk_counts = (
+            output.loc[output["prediction"].str.lower() == "anomalous", "predicted_attack_type"]
+            .value_counts()
+            .rename_axis("Nhóm bất thường dự đoán")
+            .reset_index(name="Số cửa sổ (1s)")
+        )
+        st.dataframe(atk_counts, width="stretch", hide_index=True)
 
-    st.dataframe(output, use_container_width=True, hide_index=True)
+    if "anomalous_probability" in output:
+        st.caption("Xác suất bất thường theo thứ tự cửa sổ trong tệp")
+        st.line_chart(output["anomalous_probability"], height=180)
+    display = output.copy()
+    display.insert(0, "Dòng", range(1, len(output) + 1))
+    st.dataframe(display, width="stretch", hide_index=True)
+    if "anomalous_probability" in output:
+        _explain(frame, output, result, key[1])
 
-    # Biểu đồ giải thích SHAP cho thấy trung bình các yếu tố kéo xác suất bất thường lên/xuống
-    if anomalous_count > 0:
-        try:
-            shap_df = explain_windows_shap(frame[FEATURE_COLUMNS])
-            anom_mask = output["prediction"].str.lower() == "anomalous"
-            mean_anom_shap = shap_df.loc[anom_mask.to_numpy()].mean().sort_values(ascending=False)
-            with st.expander("🔍 Giải thích mô hình bằng SHAP (Đóng góp trung bình lên các cửa sổ Anomalous)", expanded=True):
-                st.caption("Giá trị dương (+) đẩy xác suất cảnh báo tăng lên; giá trị âm (-) kéo về trạng thái bình thường.")
-                st.bar_chart(mean_anom_shap)
-        except Exception:
-            pass
+    try:
+        from ai_engine.predictor import compute_shap_importance
+
+        shap_summary = compute_shap_importance(frame[FEATURE_COLUMNS].copy())
+        with st.expander("Mức độ đóng góp đặc trưng toàn phiên theo SHAP — mean(|SHAP|)"):
+            st.dataframe(shap_summary, width="stretch", hide_index=True)
+    except Exception:
+        pass

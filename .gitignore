@@ -30,3 +30,7 @@ data/raw_pcaps/
 *.pcapng
 *.wcap
 
+# Local scan history and SQLite journals
+/data/scan_history.sqlite3*
+/data/private_candidates/
+/data/private_labels/

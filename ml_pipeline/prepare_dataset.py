@@ -530,6 +530,17 @@ def build_dataset(
         frames.append(ordered)
 
     dataset = pd.concat(frames, ignore_index=True)
+
+    # Hiệu chỉnh 16 cửa sổ Deauth Flood tiền tấn công (91–312 khung Deauth/giây ở chiến dịch 4.Rogue_AP)
+    # bị script gán nhãn theo MAC của AWID3 bỏ sót thành 'Normal'.
+    est_deauth_frames = (dataset["packet_rate"] * dataset["deauth_ratio"]).round()
+    missed_deauth_flood = (dataset[TARGET_COLUMN] == "Normal") & (est_deauth_frames >= 15)
+    if missed_deauth_flood.any():
+        n_fixed = int(missed_deauth_flood.sum())
+        dataset.loc[missed_deauth_flood, TARGET_COLUMN] = "Anomalous"
+        dataset.loc[missed_deauth_flood, ATTACK_TYPE_COLUMN] = "Deauth_Disassoc"
+        print(f"[AUDIT FIX] Đã hiệu chỉnh {n_fixed} cửa sổ Deauth Flood (>=15 khung Deauth/s) bị gán thiếu nhãn trong AWID3.")
+
     validated = validate_traffic_csv_dataframe(dataset, require_label=True)
 
     OUTPUT_DATASET_PATH.parent.mkdir(parents=True, exist_ok=True)
