@@ -21,6 +21,24 @@ def app():
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_macos_mode_displays_live_results(self):
+        from core.wifi_scanner import WiFiNetwork
+
+        network = WiFiNetwork(
+            ssid="Office", bssid="aa:bb:cc:dd:ee:01", authentication="WPA2-Personal",
+            encryption="Unknown", signal_percent=78, rssi_dbm=-61,
+            band="5 GHz", channel=44, source="live_corewlan",
+        )
+        a = app()
+        a.radio[0].set_value("Quét trực tiếp (macOS)").run()
+        with patch("ui.tab_live_scanner.scan_wifi_macos_with_status", return_value=([network], None, None)):
+            a.button[0].click().run()
+        scan = a.session_state["wifi_scan_result"]
+        self.assertEqual(scan["scan_mode"], "live_corewlan")
+        self.assertEqual(scan["summary"]["total_aps"], 1)
+        self.assertEqual(scan["scored_networks"][0]["evidence"]["encryption"], "unknown")
+        self.assertFalse(a.exception)
+
     def test_modes_and_report(self):
         a = app()
         a.button[0].click().run()
