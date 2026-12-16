@@ -129,7 +129,7 @@ python3 -m venv .venv
 .venv/bin/python -m streamlit run app.py
 ```
 
-Trong Tab 1, chọn **Quét trực tiếp (macOS)** và nhấn **Quét WiFi ngay**. CoreWLAN đọc danh sách AP theo từng BSSID. Bật WiFi và cấp **Location Services** cho ứng dụng đang chạy Python (ví dụ Terminal hoặc iTerm) tại **System Settings → Privacy & Security → Location Services**. Nếu macOS trả danh sách AP nhưng che toàn bộ BSSID, ứng dụng báo lỗi quyền vị trí; không ghi kết quả quét rỗng thành dữ liệu thật. Sau khi cấp quyền, khởi động lại ứng dụng và quét lại. Một số cách chạy Python không hiện trong danh sách Location Services; trường hợp đó cần chạy từ một app macOS đã đóng gói với mô tả quyền vị trí.
+Trong Tab 1, chọn **Quét trực tiếp (macOS)** và nhấn **Quét WiFi ngay**. CoreWLAN đọc danh sách AP theo từng BSSID. Bật WiFi và cấp **Location Services** cho ứng dụng đang chạy Python tại **System Settings → Privacy & Security → Location Services**: khi mở bằng Codex trong ChatGPT, kiểm tra mục **ChatGPT**; khi tự chạy lệnh, kiểm tra **Terminal** hoặc **iTerm**. Nếu macOS trả danh sách AP nhưng che toàn bộ BSSID, ứng dụng báo lỗi quyền vị trí; không ghi kết quả quét rỗng thành dữ liệu thật. Sau khi cấp quyền, khởi động lại ứng dụng và quét lại. Một số cách chạy Python không hiện trong danh sách Location Services; trường hợp đó cần chạy từ một app macOS đã đóng gói với mô tả quyền vị trí.
 
 CoreWLAN cung cấp tín hiệu, kênh và loại xác thực. Mã hóa, PMF và WPS chỉ được xác nhận khi macOS cung cấp Information Elements của AP. Trường thiếu dữ liệu hiển thị **Chưa xác minh**, có thể làm AP chưa đủ điều kiện xếp hạng. Tính năng này quét cấu hình AP; phân tích lưu lượng ở Tab 2 vẫn cần tệp PCAP/CSV được thu thập hợp pháp bằng công cụ riêng.
 

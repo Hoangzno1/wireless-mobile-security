@@ -11,8 +11,9 @@ from core.wifi_scanner import WiFiNetwork
 _BSSID = re.compile(r"^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")
 _LOCATION_HELP = (
     "macOS đang ẩn SSID/BSSID của các mạng WiFi. Bật Location Services cho ứng dụng "
-    "đang chạy Python (Terminal, iTerm hoặc app đã đóng gói) trong System Settings > "
-    "Privacy & Security > Location Services, rồi quét lại."
+    "đang chạy Python (ChatGPT/Codex nếu mở app từ cuộc trò chuyện này, hoặc Terminal/iTerm "
+    "nếu tự chạy lệnh) trong System Settings > Privacy & Security > Location Services, "
+    "rồi quét lại."
 )
 
 
