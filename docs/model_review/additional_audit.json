@@ -1,0 +1,65 @@
+{
+  "v2": "c35f3872fa4b031e3147044dfd67226b719247f6a10f47dd7e2debd77d09752b",
+  "rf14": "1720785c5588a5586098ec02ad6996efac7f7a777c123e9db57aeed28da84f20",
+  "zip": "5c9b08a696b35996f992daaa73b51edc09bd05d402fa1b436a55b587d5d05b8c",
+  "DG": {
+    "files": 70,
+    "labels": {
+      "Normal": 127643,
+      "Downgrade": 11296
+    },
+    "packets": 138939,
+    "windows": 842,
+    "start": "2024-04-16T19:06:00+00:00",
+    "span": 842,
+    "positives": 295,
+    "source_type": "Downgrade",
+    "has_eapol": 13,
+    "has_deauth": 12,
+    "present": {
+      "Label": 138939,
+      "arp.opcode": 0,
+      "eapol.type": 165,
+      "frame.time_epoch": 138939,
+      "wlan.bssid": 46120,
+      "wlan.fc.retry": 138939,
+      "wlan.fc.subtype": 138939,
+      "wlan.fc.type": 138939,
+      "wlan.seq": 45954,
+      "wlan.ta": 138760,
+      "wlan_radio.signal_dbm": 134399,
+      "wlan_rsna_eapol.keydes.msgnr": 165
+    },
+    "removed": 76
+  },
+  "BF": {
+    "files": 100,
+    "labels": {
+      "Normal": 145240,
+      "BeaconFlood": 54083
+    },
+    "packets": 199323,
+    "windows": 580,
+    "start": "2024-04-16T15:33:00+00:00",
+    "span": 580,
+    "positives": 324,
+    "source_type": "BeaconFlood",
+    "has_eapol": 20,
+    "has_deauth": 13,
+    "present": {
+      "Label": 199323,
+      "arp.opcode": 0,
+      "eapol.type": 124,
+      "frame.time_epoch": 199323,
+      "wlan.bssid": 86711,
+      "wlan.fc.retry": 199323,
+      "wlan.fc.subtype": 199323,
+      "wlan.fc.type": 199323,
+      "wlan.seq": 85837,
+      "wlan.ta": 198440,
+      "wlan_radio.signal_dbm": 196527,
+      "wlan_rsna_eapol.keydes.msgnr": 124
+    },
+    "removed": 18
+  }
+}

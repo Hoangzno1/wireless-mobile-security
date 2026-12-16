@@ -1,0 +1,13 @@
+split,attack,positives,v2,RF14,RF5s
+internal,ARP_Injection_MITM,107,91,91,91
+internal,Deauth_Disassoc,194,182,193,194
+internal,Evil_Twin_RogueAP,251,214,242,247
+internal,KRACK_EAPOL,90,32,32,49
+external,Deauth_Disassoc,804,531,743,770
+external,Downgrade,904,18,178,73
+additional,BeaconFlood,324,65,98,52
+additional,Downgrade,293,12,26,35
+wpa3,DragonRain,936,0,1,1
+wpa3,DragonTime,711,17,697,705
+wpa3,SAECommitValue,443,54,100,123
+wpa3,UnspportGroup,540,67,203,260

@@ -42,18 +42,21 @@ def read_traffic(name: str, raw: bytes) -> tuple[pd.DataFrame, str]:
         raise ValueError("Định dạng tệp không được hỗ trợ.")
     validated = validate_traffic_csv_dataframe(frame)
     validated.attrs["capture_mode"] = mode
+    if "capture_coverage" in frame.attrs:
+        validated.attrs["capture_coverage"] = frame.attrs["capture_coverage"]
     validated.attrs["pcap_aps"] = aps
     return validated, mode
 
 
-def _predict(frame: pd.DataFrame) -> tuple[dict[str, Any] | None, str | None]:
+def _predict(frame: pd.DataFrame, threshold=None) -> tuple[dict[str, Any] | None, str | None]:
     """Giữ metadata để đối chiếu, chỉ đưa 9 đặc trưng vào mô hình."""
     try:
         from ai_engine.predictor import predict_windows
     except ImportError:
         return None, "Không tải được bộ dự đoán. Hãy kiểm tra các thư viện trong requirements.txt."
     try:
-        result = predict_windows(frame[FEATURE_COLUMNS].copy())
+        options = {} if threshold is None else {"decision_threshold": threshold}
+        result = predict_windows(frame[FEATURE_COLUMNS].copy(), **options)
     except Exception as exc:  # surface model and schema failures in the UI
         return None, f"Dự đoán thất bại: {exc}"
     if isinstance(result, pd.DataFrame):
@@ -105,14 +108,15 @@ def _explain(frame, output, result, fingerprint):
     table.columns = ["Đặc trưng", "Giá trị", "Trung bình huấn luyện", "Đóng góp"]
     st.bar_chart(table, x="Đặc trưng", y="Đóng góp", horizontal=True, sort=False, height=310)
     st.caption(
-        "Thanh dương đẩy dự đoán về bất thường, thanh âm về bình thường (tính theo giá trị SHAP của mô hình). "
+        "Thanh dương đẩy dự đoán về bất thường, thanh âm về bình thường. Với mô hình cây, "
+        "đây là đóng góp SHAP đã quy đổi từ thang xác suất sang log-odds. "
         f"Điểm nền {info['base']:.3f} cộng các đóng góp bằng {info['score']:.3f} "
         "trên thang log-odds. Đây là ảnh hưởng trong mô hình, không chứng minh nguyên nhân."
     )
     with st.expander("Xem giá trị và đóng góp của 9 đặc trưng"):
         st.dataframe(table, hide_index=True, width="stretch")
     if result.get("capture_mode") != "ethernet_managed":
-        st.info(advise(info))
+        st.info(advise(info, result["decision_threshold"]))
         if st.checkbox("Thử phân loại theo nhóm kịch bản tham chiếu", key="scenario_preview"):
             try:
                 model = scenario_model()
@@ -129,14 +133,35 @@ def _explain(frame, output, result, fingerprint):
 def render_traffic_analyzer_tab() -> None:
     st.header("Phân tích lưu lượng từ tệp · tùy chọn")
     st.caption("Tệp lưu lượng được xử lý riêng, không tự gán cho AP ở bảng trên.")
-    st.caption("Mỗi cửa sổ dài một giây. Mô hình chỉ sử dụng 9 đặc trưng, loại trừ mã phiên, thời gian và nhãn.")
+    st.caption("Mỗi dòng ứng với một giây. Mô hình chính dùng 9 đặc trưng. Sau khi phân tích, bạn có thể so sánh với RF14 và mô hình dùng tối đa 5 giây liên tiếp.")
     uploaded = st.file_uploader(
         "Tải CSV, PCAP, PCAPNG, CAP hoặc WCAP",
         type=["csv", "pcap", "pcapng", "cap", "wcap"],
         key="traffic_csv_upload",
         max_upload_size=64,
     )
-    key = (uploaded.name, hashlib.sha256(uploaded.getbuffer()).digest()) if uploaded else None
+    if uploaded is None and st.checkbox("Dùng mẫu CSV có sẵn", key="traffic_demo"):
+        sample = Path(__file__).resolve().parents[1] / "data" / "samples" / "sample_valid_traffic.csv"
+        try:
+            uploaded = BytesIO(sample.read_bytes())
+            uploaded.name = sample.name
+        except OSError as exc:
+            st.warning(f"Không đọc được tệp mẫu. {exc}")
+        st.caption("Mẫu minh họa chức năng. Dùng tệp có nhãn từ phiên mới để kiểm chứng độc lập.")
+    threshold = None
+    if uploaded is not None:
+        from ai_engine.predictor import load_model_bundle
+        try:
+            bundle = load_model_bundle()
+        except (ValueError, OSError, ImportError) as exc:
+            st.error(f"Không tải được mô hình. {exc}")
+            st.session_state.pop("traffic_result", None)
+            return
+        if bundle.get("model_version") == "random_forest-awid3full-win1s-v2.0":
+            if st.checkbox("Ưu tiên phát hiện bất thường (ngưỡng 0,41)", key="traffic_sensitive"):
+                threshold = 0.41
+                st.caption("Ngưỡng thấp có thể tăng cảnh báo nhầm. Xem so sánh trong Model Evaluation.")
+    key = (uploaded.name, hashlib.sha256(uploaded.getbuffer()).digest(), threshold) if uploaded else None
     state = st.session_state
     if key is None or state.get("traffic_upload_fingerprint") != key:
         for field in ("traffic_result", "traffic_source", "traffic_input", "traffic_upload_fingerprint"):
@@ -157,6 +182,16 @@ def render_traffic_analyzer_tab() -> None:
     if mode == "ethernet_managed":
         st.warning("Tệp Ethernet thiếu đặc trưng vô tuyến 802.11. Dự đoán chỉ để tham khảo.")
     st.success(f"{mode} · {len(frame):,} cửa sổ · {frame.session_id.nunique():,} phiên")
+    coverage = frame.attrs.get("capture_coverage")
+    if coverage:
+        with st.expander("Thông tin quan sát được trong PCAP"):
+            st.write(f"Có RSSI ở {coverage['rssi_frames']:,}/{coverage['frames']:,} khung. "
+                     f"Có {coverage['protected_data']:,} khung dữ liệu bật cờ bảo vệ.")
+            st.write(f"Quan sát được {coverage['auth_frames']:,} khung xác thực 802.11, "
+                     f"trong đó {coverage['auth_nonzero']:,} có mã trạng thái khác 0. "
+                     f"Số khung EAPOL là {coverage['eapol_frames']:,} và ARP là {coverage['arp_frames']:,}.")
+            st.caption("Số 0 có thể do trường bị che hoặc không thu được khung. "
+                       "Các số đếm này không xác nhận một phiên bắt tay thành công hay một cuộc tấn công.")
 
     pcap_aps = frame.attrs.get("pcap_aps", [])
     if pcap_aps:
@@ -170,11 +205,12 @@ def render_traffic_analyzer_tab() -> None:
 
     if st.button("Phân tích lưu lượng", type="primary", key="traffic_predict_button"):
         st.session_state.pop("traffic_result", None)
-        result, error = _predict(frame)
+        result, error = _predict(frame, threshold)
         if error:
             st.error(error)
         else:
             result["capture_mode"] = mode
+            result["decision_threshold"] = threshold or float(bundle.get("decision_threshold", 0.5))
             if mode != "ethernet_managed" and result["windows"]:
                 windows = result["windows"]
                 peak = max(range(len(windows)), key=lambda i: windows[i].get("anomalous_probability", 0))
@@ -182,7 +218,7 @@ def render_traffic_analyzer_tab() -> None:
                     explanation = explain_window(frame.iloc[[peak]], result["model_version"])
                     result["advice"] = (
                         f"Dòng {peak + 1} có xác suất bất thường cao nhất "
-                        f"({explanation['probability']:.2%}). " + advise(explanation)
+                        f"({explanation['probability']:.2%}). " + advise(explanation, result["decision_threshold"])
                     )
                 except (ValueError, OSError, RuntimeError):
                     pass
@@ -193,6 +229,7 @@ def render_traffic_analyzer_tab() -> None:
         st.info("Nhấn Phân tích lưu lượng để xem kết quả.")
         return
     windows = result.get("windows", [])
+    st.caption(f"Ngưỡng cảnh báo cho kết quả này · {result['decision_threshold']:.2f}")
     output = pd.DataFrame(windows)
     if output.empty or "prediction" not in output.columns:
         st.error("Kết quả predictor rỗng hoặc thiếu cột prediction.")
@@ -206,6 +243,11 @@ def render_traffic_analyzer_tab() -> None:
     m1.metric("Normal", normal_count)
     m2.metric("Anomalous", anomalous_count)
     m3.metric("Phiên bản mô hình", result.get("model_version", "unknown"))
+    if mode != "ethernet_managed":
+        from ui.rf14_comparison import render_rf14
+        from ui.temporal_comparison import render_temporal
+        render_rf14(frame, output, result["decision_threshold"])
+        render_temporal(frame, output, result["decision_threshold"])
 
     if anomalous_count > 0 and "predicted_attack_type" in output.columns:
         atk_counts = (

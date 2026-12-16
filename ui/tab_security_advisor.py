@@ -115,6 +115,7 @@ def _build_report(
         lines += [
             f"- Tệp nguồn: {'đã ẩn' if anonymous else traffic.get('source', 'không rõ')}",
             f"- Phiên bản mô hình: {traffic.get('model_version', 'không rõ')}",
+            f"- Ngưỡng cảnh báo: {traffic.get('decision_threshold', 'không rõ')}",
             f"- Tổng cửa sổ: {len(windows)}",
             f"- Normal: {normal}; Anomalous: {anomalous}",
             "",

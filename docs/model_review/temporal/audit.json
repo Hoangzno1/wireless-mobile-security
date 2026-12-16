@@ -1,0 +1,21 @@
+{
+  "history": 5,
+  "threshold": 0.35,
+  "dataset_sha256": "afdfd387b3c9958711ba9036a1197f765ae0bfd35bcdaa0df47d41dacdd03bcf",
+  "training_size": 4557,
+  "cv": {
+    "recall": 0.8004866180048662,
+    "far": 0.04963898916967509,
+    "precision": 0.8567708333333334,
+    "fn": 246,
+    "fp": 165,
+    "macro_f1": 0.8832970219018217
+  },
+  "max_far": 0.05,
+  "models": {
+    "traffic_model.joblib": "c35f3872fa4b031e3147044dfd67226b719247f6a10f47dd7e2debd77d09752b",
+    "traffic_rf14.joblib": "1720785c5588a5586098ec02ad6996efac7f7a777c123e9db57aeed28da84f20",
+    "traffic_rf5s.joblib": "70d3da8c56ef2088acf43f9176cf9f407969fa7ac19f0f17121e510f5e1b90e9"
+  },
+  "wpa3_sha256": "bd13de42c0b5f2e392cedabdfe9af08cab88fda95b90cb01a9c27dc5e3fcd8ca"
+}

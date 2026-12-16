@@ -1,0 +1,15 @@
+data,group,threshold,n,v2,rf14,gained,lost
+internal,Deauth_Disassoc,0.5,194,176,193,17,0
+internal,Evil_Twin_RogueAP,0.5,251,194,242,48,0
+internal,KRACK_EAPOL,0.5,90,24,27,9,6
+internal,ARP_Injection_MITM,0.5,107,91,91,0,0
+internal,Deauth_Disassoc,0.41,194,182,193,11,0
+internal,Evil_Twin_RogueAP,0.41,251,214,242,31,3
+internal,KRACK_EAPOL,0.41,90,32,32,6,6
+internal,ARP_Injection_MITM,0.41,107,91,91,0,0
+external,KRACK_DG,0.5,904,15,88,74,1
+external,Deauth,0.5,433,62,359,301,4
+external,WPA3_Deauth,0.5,371,357,371,14,0
+external,KRACK_DG,0.41,904,18,178,160,0
+external,Deauth,0.41,433,160,372,216,4
+external,WPA3_Deauth,0.41,371,371,371,0,0

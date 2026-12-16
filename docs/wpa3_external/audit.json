@@ -1,0 +1,103 @@
+{
+  "model": "random_forest-awid3full-win1s-v2.0",
+  "model_sha256": "c35f3872fa4b031e3147044dfd67226b719247f6a10f47dd7e2debd77d09752b",
+  "reference_sha256": "afdfd387b3c9958711ba9036a1197f765ae0bfd35bcdaa0df47d41dacdd03bcf",
+  "repo": "https://github.com/hsngccu/WPA3-dataset",
+  "reference_size": 6005,
+  "training_size": 4557,
+  "repo_revision": "e07113327e2012a861f3e273e10ed9b02f0491f4",
+  "zip_sha256": "5c9b08a696b35996f992daaa73b51edc09bd05d402fa1b436a55b587d5d05b8c",
+  "KRACK_DG": {
+    "files": 85,
+    "labels": {
+      "Normal": 160763,
+      "Downgrade": 7330
+    },
+    "packets": 168093,
+    "windows": 1272,
+    "start": "2024-04-16T20:05:00+00:00",
+    "span": 1272,
+    "positives": 904,
+    "source_type": "Downgrade",
+    "has_eapol": 10,
+    "has_deauth": 23,
+    "present": {
+      "Label": 168093,
+      "arp.opcode": 0,
+      "eapol.type": 98,
+      "frame.time_epoch": 168093,
+      "wlan.bssid": 54778,
+      "wlan.fc.retry": 168093,
+      "wlan.fc.subtype": 168093,
+      "wlan.fc.type": 168093,
+      "wlan.seq": 54731,
+      "wlan.ta": 168028,
+      "wlan_radio.signal_dbm": 158555,
+      "wlan_rsna_eapol.keydes.msgnr": 98
+    }
+  },
+  "Deauth": {
+    "files": 62,
+    "labels": {
+      "Normal": 116799,
+      "Deauth": 5507
+    },
+    "packets": 122306,
+    "windows": 1132,
+    "start": "2024-04-16T16:01:00+00:00",
+    "span": 1135,
+    "positives": 433,
+    "source_type": "Deauth",
+    "has_eapol": 98,
+    "has_deauth": 433,
+    "present": {
+      "Label": 122306,
+      "arp.opcode": 0,
+      "eapol.type": 748,
+      "frame.time_epoch": 122306,
+      "wlan.bssid": 64368,
+      "wlan.fc.retry": 122306,
+      "wlan.fc.subtype": 122306,
+      "wlan.fc.type": 122306,
+      "wlan.seq": 64102,
+      "wlan.ta": 122021,
+      "wlan_radio.signal_dbm": 110210,
+      "wlan_rsna_eapol.keydes.msgnr": 748
+    }
+  },
+  "WPA3_Deauth": {
+    "files": 1,
+    "labels": {
+      "Normal": 515384,
+      "Deauth": 207222
+    },
+    "packets": 722606,
+    "windows": 918,
+    "start": "2026-02-13T12:28:04+00:00",
+    "span": 918,
+    "positives": 371,
+    "source_type": "Deauth",
+    "has_eapol": 3,
+    "has_deauth": 371,
+    "present": {
+      "Label": 722606,
+      "arp.opcode": 0,
+      "eapol.type": 41,
+      "frame.time_epoch": 722606,
+      "wlan.bssid": 224068,
+      "wlan.fc.retry": 722606,
+      "wlan.fc.subtype": 722606,
+      "wlan.fc.type": 722606,
+      "wlan.seq": 224068,
+      "wlan.ta": 224068,
+      "wlan_radio.signal_dbm": 722562,
+      "wlan_rsna_eapol.keydes.msgnr": 41
+    },
+    "doi": "10.17632/cxx5t5nw7z.3",
+    "max_alignment_error_s": 1.339263917543576e-07,
+    "csv_sha256": "69cc308a029a7c9adbb372a7e001030237e428857883a510738f0e721a1e53c4",
+    "pcap_sha256": "5e8fa3d9572506790d3856722df36ef2ea162da115e85b01e357b5486bc701ac"
+  },
+  "shared_training": 45,
+  "shared_original": 54
+}

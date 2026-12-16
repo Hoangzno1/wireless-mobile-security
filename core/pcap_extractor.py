@@ -366,6 +366,9 @@ class _WindowAccumulator:
         "deauth_frames",
         "beacon_frames",
         "eapol_frames",
+        "auth_frames",
+        "auth_nonzero",
+        "protected_data",
         "arp_frames",
         "retry_frames",
         "rssi_values",
@@ -379,6 +382,9 @@ class _WindowAccumulator:
         self.deauth_frames: int = 0
         self.beacon_frames: int = 0
         self.eapol_frames: int = 0
+        self.auth_frames = 0
+        self.auth_nonzero = 0
+        self.protected_data = 0
         self.arp_frames: int = 0
         self.retry_frames: int = 0
         self.rssi_values: List[float] = []
@@ -391,6 +397,13 @@ class _WindowAccumulator:
         self.total_frames += 1
 
         fc = int(getattr(dot11, "FCfield", 0))
+        if dot11.type == 0 and dot11.subtype == 11:
+            self.auth_frames += 1
+            status = getattr(dot11.payload, "status", None)
+            if status is not None and int(status) != 0:
+                self.auth_nonzero += 1
+        if dot11.type == 2 and fc & FC_PROTECTED:
+            self.protected_data += 1
         if fc & FC_RETRY:
             self.retry_frames += 1
 
@@ -554,6 +567,17 @@ def extract_windows_from_pcap(
     df = pd.DataFrame(rows)
     validate_traffic_csv_dataframe(df[METADATA_COLUMNS + FEATURE_COLUMNS], require_label=False)
     df.attrs["capture_mode"] = capture_mode
+    if capture_mode == "802.11_monitor":
+        # Diagnostic counters only. Keep identifiers, payloads and labels out of the model.
+        df.attrs["capture_coverage"] = {
+            "frames": sum(b.total_frames for b in buckets.values()),
+            "rssi_frames": sum(len(b.rssi_values) for b in buckets.values()),
+            "protected_data": sum(b.protected_data for b in buckets.values()),
+            "auth_frames": sum(b.auth_frames for b in buckets.values()),
+            "auth_nonzero": sum(b.auth_nonzero for b in buckets.values()),
+            "eapol_frames": sum(b.eapol_frames for b in buckets.values()),
+            "arp_frames": sum(b.arp_frames for b in buckets.values()),
+        }
     return df
 
 

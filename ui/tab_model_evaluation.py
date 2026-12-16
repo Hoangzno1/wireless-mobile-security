@@ -27,9 +27,19 @@ def _load_metrics() -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _binary_flags(frame):
+    """Aggregate evaluation needs only binary labels, not per-row SHAP explanations."""
+    from ai_engine.feature_schema import FEATURE_COLUMNS
+    from ai_engine.predictor import load_model_bundle
+
+    bundle = load_model_bundle()
+    scores = bundle["pipeline"].predict_proba(frame[FEATURE_COLUMNS])[:, 1]
+    threshold = float(bundle.get("decision_threshold", 0.50))
+    return pd.Series(scores >= threshold, index=frame.index), threshold
+
+
 def _external_check():
     from ai_engine.feature_schema import FEATURE_COLUMNS, METADATA_COLUMNS
-    from ai_engine.predictor import predict_windows
     from ml_pipeline.quality import external_frame
     from ml_pipeline.train_model import DEFAULT_DATASET_PATH, compute_binary_metrics
 
@@ -52,12 +62,23 @@ def _external_check():
     try:
         raw = pd.read_csv(BytesIO(file.getvalue()))
         frame, repeated = external_frame(raw, pd.read_csv(DEFAULT_DATASET_PATH))
-        predictions = predict_windows(frame[FEATURE_COLUMNS])
+        flags, threshold = _binary_flags(frame)
         actual = frame["label"].eq("Anomalous").astype(int).to_numpy()
-        predicted = predictions["prediction"].eq("Anomalous").astype(int).to_numpy()
+        predicted = flags.astype(int).to_numpy()
         score = compute_binary_metrics(actual, predicted)
+        from ml_pipeline.traffic_review import rates
+        fresh = ~repeated
+        if repeated.any() and len(set(actual[fresh])) == 2:
+            clean = rates(actual[fresh], predicted[fresh])
+            st.write(
+                f"Riêng {fresh.sum()} cửa sổ có đặc trưng mới · "
+                f"Recall {clean['recall']:.2%} · Báo nhầm {clean['far']:.2%} · "
+                f"Macro F1 {clean['macro_f1']:.2%}"
+            )
+        elif repeated.any():
+            st.info("Sau khi bỏ các dòng trùng, dữ liệu còn lại không đủ hai lớp để so sánh.")
         st.write(
-            f"{len(frame)} cửa sổ · {frame.session_id.nunique()} phiên · "
+            f"{len(frame)} cửa sổ · {frame.session_id.nunique()} phiên · Ngưỡng {threshold:.2f} · "
             f"Macro F1 {score['macro_f1']:.2%} · Recall {score['recall_anomalous']:.2%}"
         )
         if repeated.any():
@@ -69,6 +90,22 @@ def _external_check():
             pd.DataFrame(score["confusion_matrix"], index=["Normal", "Anomalous"], columns=["Normal", "Anomalous"])
         )
         st.caption("Hàng là nhãn đối chiếu, cột là dự đoán. Tệp này không được dùng để huấn luyện.")
+        if len(set(actual[fresh])) == 2 and st.checkbox(
+            "So sánh ba mô hình trên các dòng không trùng bộ gốc", key="compare_external_models"
+        ):
+            from ml_pipeline.temporal_review import compare
+            from ui.temporal_comparison import render_scores
+
+            if raw["source_id"].groupby(frame.session_id).nunique().gt(1).any():
+                st.warning("Một mã phiên thuộc nhiều nguồn. Hãy dùng mã phiên riêng cho từng nguồn.")
+                return
+            st.caption("Bảng trên dùng ngưỡng mặc định. Bảng dưới dùng ngưỡng đã chốt cho từng mô hình. "
+                       "Loại dòng trùng trước khi tạo chuỗi thời gian. Các khoảng trống làm chuỗi bắt đầu lại.")
+            try:
+                rows, _ = compare(frame.loc[fresh, METADATA_COLUMNS + FEATURE_COLUMNS + ["label"]], "upload")
+                render_scores(pd.DataFrame(rows))
+            except (ValueError, OSError, ImportError, EOFError, KeyError, TypeError) as exc:
+                st.warning(f"Không thể so sánh ba mô hình. {exc}")
     except (ValueError, OSError, RuntimeError) as exc:
         st.error(f"Không đánh giá được tệp. {exc}")
 
@@ -117,6 +154,11 @@ def render_model_evaluation_tab() -> None:
     render_ap_evaluation()
     st.divider()
     st.subheader("Mô hình lưu lượng")
+    from ui.traffic_review import render_review
+    from ui.temporal_comparison import render_benchmark
+
+    render_review()
+    render_benchmark()
     metrics = _load_metrics()
     if not metrics:
         st.info("Chưa có số liệu đánh giá. Kiểm tra tệp ai_engine/evaluation.json.")
@@ -174,13 +216,12 @@ def render_model_evaluation_tab() -> None:
 
 
 def evaluate_sessions():
-    from ai_engine.feature_schema import FEATURE_COLUMNS, validate_traffic_csv_dataframe
-    from ai_engine.predictor import predict_windows
+    from ai_engine.feature_schema import validate_traffic_csv_dataframe
 
     path = Path(__file__).resolve().parents[1] / "data/samples/test_heldout_sessions.csv"
     frame = validate_traffic_csv_dataframe(pd.read_csv(path), require_label=True)
     actual = frame["label"].eq("Anomalous")
-    predicted = predict_windows(frame[FEATURE_COLUMNS])["prediction"].eq("Anomalous")
+    predicted, _ = _binary_flags(frame)
     groups = pd.DataFrame(
         {
             "Bình thường đúng": ~actual & ~predicted,

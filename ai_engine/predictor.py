@@ -114,7 +114,7 @@ def compute_shap_matrix(
     if hasattr(clf, "coef_"):
         coefs = np.asarray(clf.coef_, dtype=float).ravel()
         return X_scaled * coefs[np.newaxis, :]
-    return np.zeros_like(X_scaled, dtype=float)
+    raise RuntimeError("Chưa tính được SHAP. Hãy kiểm tra cài đặt shap trong môi trường chạy ứng dụng.")
 
 
 def compute_shap_importance(
@@ -159,6 +159,8 @@ def _format_row_shap_factors(shap_row: np.ndarray, is_anomalous: bool, top_k: in
 def predict_windows(
     features_df: pd.DataFrame,
     model_path: str | Path | None = None,
+    *,
+    decision_threshold: float | None = None,
 ) -> pd.DataFrame:
     """Dự đoán `Normal` / `Anomalous`, nhóm tấn công chi tiết và giải thích SHAP cho từng cửa sổ 1s."""
     clean_features = validate_feature_dataframe(features_df)
@@ -166,6 +168,10 @@ def predict_windows(
 
     pipeline = bundle["pipeline"]
     threshold = float(bundle.get("decision_threshold", 0.50))
+    if decision_threshold is not None:
+        if not 0 < decision_threshold < 1:
+            raise ValueError("Ngưỡng dự đoán phải nằm trong khoảng (0, 1).")
+        threshold = float(decision_threshold)
     labels = bundle.get("class_labels") or CLASS_LABELS
     model_version = str(bundle.get("model_version", "unknown"))
     setattr(predict_windows, "MODEL_VERSION", model_version)
@@ -193,11 +199,14 @@ def predict_windows(
             attack_types[int(pos)] = "Anomalous_Traffic"
 
     # Giải thích SHAP cho từng cửa sổ (với tập rất lớn > 2.500 dòng, tính SHAP chuẩn xác theo batch)
-    shap_mat = compute_shap_matrix(clean_features, model_path=model_path)
-    shap_reasons = [
-        _format_row_shap_factors(shap_mat[i], bool(pred_indices[i] == 1))
-        for i in range(len(clean_features))
-    ]
+    try:
+        shap_mat = compute_shap_matrix(clean_features, model_path=model_path)
+        shap_reasons = [
+            _format_row_shap_factors(shap_mat[i], bool(pred_indices[i] == 1))
+            for i in range(len(clean_features))
+        ]
+    except (ImportError, RuntimeError, ValueError, ArithmeticError):
+        shap_reasons = ["SHAP chưa khả dụng"] * len(clean_features)
 
     return pd.DataFrame(
         {

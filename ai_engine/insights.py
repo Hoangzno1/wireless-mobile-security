@@ -7,7 +7,6 @@ from statistics import median
 from typing import Any
 
 import numpy as np
-import shap
 
 from ai_engine.feature_schema import FEATURE_COLUMNS, validate_feature_dataframe
 from ai_engine.predictor import load_model_bundle
@@ -43,6 +42,12 @@ def _get_tree_explainer(clf: Any) -> Any:
     key = id(clf)
     explainer = _TREE_EXPLAINER_CACHE.get(key)
     if explainer is None:
+        try:
+            import shap
+        except ImportError as exc:
+            raise RuntimeError(
+                "Không thể tải SHAP. Hãy chạy python -m pip install -r requirements.txt rồi khởi động lại ứng dụng."
+            ) from exc
         explainer = shap.TreeExplainer(clf)
         _TREE_EXPLAINER_CACHE[key] = explainer
     return explainer
@@ -133,9 +138,12 @@ def explain_window(row, expected_version):
     }
 
 
-def advise(explanation):
+def advise(explanation, threshold=0.5):
+    """Use the same operating threshold as the prediction shown to the user."""
     top = next((f for f in explanation["features"] if f["effect"] > 0), None)
-    if top is None or explanation["score"] <= 0:
+    if top is None and explanation.get("probability", 0) >= threshold:
+        return "Đã đạt ngưỡng cảnh báo. Cần đối chiếu thêm với nhật ký cùng thời điểm."
+    if top is None or explanation.get("probability", float(explanation.get("score", 0) >= 0)) < threshold:
         return "Mô hình nghiêng về bình thường. Vẫn cần đối chiếu nhật ký khi có dấu hiệu bất thường."
     return (
         f"{top['name']} góp phần nhiều nhất theo hướng bất thường. "

@@ -41,6 +41,8 @@
 | 💬 **Tab 3 · Security Advisor** | Giải thích phát hiện, đề xuất khắc phục và xuất báo cáo Markdown hoặc PDF | 🟢 Đã có bản chạy thử |
 | 📈 **Tab 4 · Model Evaluation** | So sánh mô hình, xem ma trận nhầm lẫn và đối chiếu từng phiên | 🟢 Đã có số liệu đánh giá |
 
+**Thử nghiệm phân tích theo thời gian.** Sau khi phân tích CSV hoặc PCAP 802.11 trong **AI Analyzer**, bật **So sánh với Random Forest 5 giây**. Trong **Model Evaluation**, mở **So sánh v2, RF14 và RF 5 giây theo bộ dữ liệu** để xem cả kết quả nội bộ và các phiên WPA3. [Xem phương pháp, giới hạn và hướng dẫn tái lập](docs/model_review/temporal/README.md).
+
 ### Mục tiêu bản demo đầu tiên
 
 | Câu hỏi cần trả lời | Phương pháp | Kết quả cần hiển thị |
