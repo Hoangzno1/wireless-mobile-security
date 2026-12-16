@@ -43,6 +43,8 @@
 
 **Thử nghiệm phân tích theo thời gian.** Sau khi phân tích CSV hoặc PCAP 802.11 trong **AI Analyzer**, bật **So sánh với Random Forest 5 giây**. Trong **Model Evaluation**, mở **So sánh v2, RF14 và RF 5 giây theo bộ dữ liệu** để xem cả kết quả nội bộ và các phiên WPA3. [Xem phương pháp, giới hạn và hướng dẫn tái lập](docs/model_review/temporal/README.md).
 
+**Mô hình thử nghiệm học thêm từ dữ liệu ngoài.** Tab 2 cho phép bật ứng viên đã học thêm từ ba phiên ngoài. Trên hai phiên bổ sung, recall tăng từ 7,29% lên 23,99% nhưng còn bỏ sót nhiều và chưa được kiểm chứng trên nguồn độc lập mới. [Xem cách tái tạo, phép chia dữ liệu và giới hạn](docs/model_review/external_candidate.md).
+
 ### Mục tiêu bản demo đầu tiên
 
 | Câu hỏi cần trả lời | Phương pháp | Kết quả cần hiển thị |

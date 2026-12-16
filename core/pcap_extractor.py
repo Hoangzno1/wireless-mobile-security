@@ -31,7 +31,6 @@ from scapy.layers.dot11 import (  # type: ignore[import-untyped]
     Dot11Beacon,
     Dot11Deauth,
     Dot11Disas,
-    Dot11Elt,
     Dot11ProbeResp,
     RadioTap,
 )
@@ -83,7 +82,7 @@ AKM_SUITE_MAP: Dict[bytes, str] = {
     b"\x00\x0f\xac\x09": "WPA3-Personal",
     b"\x00\x0f\xac\x0b": "WPA3-Enterprise",
     b"\x00\x0f\xac\x0c": "WPA3-Enterprise",
-    b"\x00\x0f\xac\x12": "WPA3-Personal",  # OWE (Opportunistic Wireless Encryption)
+    # OWE (suite 18) is encrypted open access, not WPA3-Personal/SAE.
     b"\x00\x50\xf2\x01": "WPA-Enterprise",
     b"\x00\x50\xf2\x02": "WPA-Personal",
 }
@@ -160,26 +159,54 @@ def parse_rsn_ie(info: bytes) -> Tuple[str, str, str]:
 
     Trả về `(authentication, encryption, pmf_status)`.
     """
+    result, _ = _parse_rsn_ie_with_warning(info)
+    return result
+
+
+def _parse_rsn_ie_with_warning(info: bytes) -> Tuple[Tuple[str, str, str], str]:
+    unknown = ("Unknown", "Unknown", "Unknown")
     if len(info) < 8:
-        return ("WPA2", "CCMP/AES", "Disabled")
+        return unknown, "RSN IE bị cắt ngắn trước danh sách cipher."
+    if struct.unpack_from("<H", info)[0] != 1:
+        return unknown, "Phiên bản RSN IE không được hỗ trợ."
 
-    offset = 2  # bỏ qua Version (2 byte)
-    # Group Data Cipher Suite (4 byte)
+    offset = 2
+    group_suite = info[offset:offset + 4]
     offset += 4
-    if offset + 2 > len(info):
-        return ("WPA2", "CCMP/AES", "Disabled")
-
     pairwise_count = struct.unpack_from("<H", info, offset)[0]
     offset += 2
-    ciphers: List[str] = []
-    for _ in range(pairwise_count):
-        if offset + 4 > len(info):
-            break
-        suite = info[offset : offset + 4]
-        ciphers.append(CIPHER_SUITE_MAP.get(suite, "CCMP/AES"))
-        offset += 4
+    if pairwise_count == 0 or offset + 4 * pairwise_count + 2 > len(info):
+        return unknown, "Danh sách pairwise cipher trong RSN IE bị thiếu hoặc cắt ngắn."
+    cipher_suites = [info[offset + 4 * i:offset + 4 * (i + 1)] for i in range(pairwise_count)]
+    offset += 4 * pairwise_count
 
-    if "TKIP" in ciphers and ("CCMP/AES" in ciphers or "GCMP" in ciphers or "GCMP-256" in ciphers):
+    akm_count = struct.unpack_from("<H", info, offset)[0]
+    offset += 2
+    if akm_count == 0 or offset + 4 * akm_count > len(info):
+        return unknown, "Danh sách AKM trong RSN IE bị thiếu hoặc cắt ngắn."
+    akm_suites = [info[offset + 4 * i:offset + 4 * (i + 1)] for i in range(akm_count)]
+    offset += 4 * akm_count
+
+    if len(info) - offset == 1:
+        return unknown, "RSN capabilities bị cắt ngắn."
+    ciphers = [CIPHER_SUITE_MAP.get(suite, "Unknown") for suite in cipher_suites]
+    akms = [AKM_SUITE_MAP.get(suite, "Unknown") for suite in akm_suites]
+    warnings = []
+    if group_suite not in CIPHER_SUITE_MAP:
+        warnings.append("Group cipher chưa được nhận diện.")
+    if "Unknown" in ciphers:
+        warnings.append("Pairwise cipher chưa được nhận diện.")
+    if "Unknown" in akms:
+        warnings.append("AKM chưa được nhận diện.")
+
+    group_cipher = CIPHER_SUITE_MAP.get(group_suite, "Unknown")
+    if "Unknown" in ciphers or group_cipher == "Unknown":
+        encryption = "Unknown"
+    elif group_cipher == "WEP" or "WEP" in ciphers:
+        encryption = "WEP"
+    elif group_cipher == "TKIP" and any(c in ciphers for c in ("CCMP/AES", "GCMP", "GCMP-256")):
+        encryption = "TKIP/CCMP"
+    elif "TKIP" in ciphers and ("CCMP/AES" in ciphers or "GCMP" in ciphers or "GCMP-256" in ciphers):
         encryption = "TKIP/CCMP"
     elif "GCMP-256" in ciphers:
         encryption = "GCMP-256"
@@ -190,22 +217,13 @@ def parse_rsn_ie(info: bytes) -> Tuple[str, str, str]:
     elif "TKIP" in ciphers:
         encryption = "TKIP"
     else:
-        encryption = "CCMP/AES"
-
-    akms: List[str] = []
-    if offset + 2 <= len(info):
-        akm_count = struct.unpack_from("<H", info, offset)[0]
-        offset += 2
-        for _ in range(akm_count):
-            if offset + 4 > len(info):
-                break
-            akm_suite = info[offset : offset + 4]
-            akms.append(AKM_SUITE_MAP.get(akm_suite, "WPA2-Personal"))
-            offset += 4
+        encryption = "Unknown"
 
     has_wpa3 = any(a.startswith("WPA3") for a in akms)
     has_wpa2 = any(a.startswith("WPA2") for a in akms)
-    if has_wpa3 and has_wpa2:
+    if "Unknown" in akms:
+        auth = "Unknown"
+    elif has_wpa3 and has_wpa2:
         auth = "WPA2/WPA3"
     elif "WPA3-Enterprise" in akms:
         auth = "WPA3-Enterprise"
@@ -213,8 +231,10 @@ def parse_rsn_ie(info: bytes) -> Tuple[str, str, str]:
         auth = "WPA3-Personal"
     elif "WPA2-Enterprise" in akms:
         auth = "WPA2-Enterprise"
-    else:
+    elif "WPA2-Personal" in akms:
         auth = "WPA2-Personal"
+    else:
+        auth = "Unknown"
 
     pmf_status = "Disabled"
     if offset + 2 <= len(info):
@@ -226,7 +246,7 @@ def parse_rsn_ie(info: bytes) -> Tuple[str, str, str]:
         elif mfpc:
             pmf_status = "Capable"
 
-    return (auth, encryption, pmf_status)
+    return (auth, encryption, pmf_status), " ".join(warnings)
 
 
 def _freq_to_channel(freq_mhz: int) -> int:
@@ -263,6 +283,8 @@ def inspect_pcap_access_points(source: str | Path | bytes | BinaryIO) -> List[Di
             has_rsn = False
             has_wpa1 = False
             wps_enabled = False
+            rsn_warning = ""
+            malformed_elements = False
             auth = "Open"
             enc = "None"
             pmf = "Disabled"
@@ -271,10 +293,23 @@ def inspect_pcap_access_points(source: str | Path | bytes | BinaryIO) -> List[Di
             cap_layer = pkt[Dot11Beacon] if pkt.haslayer(Dot11Beacon) else pkt[Dot11ProbeResp]
             privacy_bit = "privacy" in str(getattr(cap_layer, "cap", "")).lower()
 
-            elt = pkt.getlayer(Dot11Elt)
-            while elt is not None and isinstance(elt, Dot11Elt):
-                tag_id = int(getattr(elt, "ID", -1))
-                info = bytes(getattr(elt, "info", b""))
+            # Parse raw TLVs: Scapy may turn a truncated IE and all following
+            # elements into Raw, hiding the RSN tag from getlayer(Dot11Elt).
+            elements = bytes(cap_layer.payload)
+            element_offset = 0
+            while element_offset + 2 <= len(elements):
+                tag_id = elements[element_offset]
+                tag_len = elements[element_offset + 1]
+                element_offset += 2
+                if element_offset + tag_len > len(elements):
+                    malformed_elements = True
+                    if tag_id == 48:
+                        has_rsn = True
+                        auth = enc = pmf = "Unknown"
+                        rsn_warning = "RSN IE bị cắt ngắn theo độ dài khai báo."
+                    break
+                info = elements[element_offset:element_offset + tag_len]
+                element_offset += tag_len
                 if tag_id == 0:  # SSID
                     decoded = info.decode("utf-8", errors="replace").strip("\x00").strip()
                     if decoded:
@@ -285,16 +320,20 @@ def inspect_pcap_access_points(source: str | Path | bytes | BinaryIO) -> List[Di
                     channel = int(info[0])
                 elif tag_id == 48:  # RSN IE (WPA2 / WPA3 / 802.11w PMF)
                     has_rsn = True
-                    auth, enc, pmf = parse_rsn_ie(info)
+                    (auth, enc, pmf), rsn_warning = _parse_rsn_ie_with_warning(info)
                 elif tag_id == 221 and len(info) >= 4:  # Vendor Specific IE
                     if info.startswith(b"\x00\x50\xf2\x01"):
                         has_wpa1 = True
                     elif info.startswith(b"\x00\x50\xf2\x04"):
                         wps_enabled = True
-                elt = elt.payload.getlayer(Dot11Elt) if hasattr(elt, "payload") else None
+            if element_offset != len(elements):
+                malformed_elements = True
 
             if not has_rsn:
-                if has_wpa1:
+                if malformed_elements:
+                    auth, enc, pmf = ("Unknown", "Unknown", "Unknown")
+                    rsn_warning = "Danh sách Information Element bị cắt ngắn; chưa xác minh bảo mật."
+                elif has_wpa1:
                     auth, enc, pmf = ("WPA-Personal", "TKIP", "Disabled")
                 elif privacy_bit:
                     auth, enc, pmf = ("WEP", "WEP", "Disabled")
@@ -325,7 +364,8 @@ def inspect_pcap_access_points(source: str | Path | bytes | BinaryIO) -> List[Di
                     "authentication": auth,
                     "encryption": enc,
                     "pmf_status": pmf,
-                    "wps_status": "Enabled" if wps_enabled else "Disabled",
+                    "rsn_warning": rsn_warning if has_rsn else "",
+                    "wps_status": "Enabled" if wps_enabled else "Unknown",
                     "channel": channel,
                     "rssi_samples": [],
                     "beacon_count": 0,
@@ -338,6 +378,8 @@ def inspect_pcap_access_points(source: str | Path | bytes | BinaryIO) -> List[Di
                 rec["authentication"] = auth
                 rec["encryption"] = enc
                 rec["pmf_status"] = pmf
+                if rsn_warning:
+                    rec["rsn_warning"] = rsn_warning
             if wps_enabled:
                 rec["wps_status"] = "Enabled"
             if rec["channel"] == 0 and channel > 0:

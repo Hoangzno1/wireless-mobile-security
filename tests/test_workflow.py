@@ -120,6 +120,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("traffic_result", a.session_state)
         self.assertFalse(a.exception)
 
+    def test_external_candidate_is_explicit_and_clears_old_result(self):
+        a = app()
+        a.file_uploader[0].upload("sample.csv", SAMPLE).run()
+        a.button(key="traffic_predict_button").click().run()
+        self.assertEqual(a.session_state["traffic_result"]["model_version"],
+                         "random_forest-awid3full-win1s-v2.0")
+        a.checkbox(key="traffic_external_candidate").check().run()
+        self.assertNotIn("traffic_result", a.session_state)
+        a.button(key="traffic_predict_button").click().run()
+        self.assertEqual(a.session_state["traffic_result"]["model_version"],
+                         "random_forest-external-candidate-v1")
+        self.assertFalse(a.exception)
+
     def test_invalid_ratio(self):
         frame, _ = read_traffic("sample.csv", SAMPLE)
         frame.loc[0, "deauth_ratio"] = 2.0
