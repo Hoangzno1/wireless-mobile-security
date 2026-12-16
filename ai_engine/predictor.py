@@ -26,6 +26,7 @@ from ai_engine.feature_schema import (
 )
 
 DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "artifacts" / "traffic_model.joblib"
+EXTERNAL_CANDIDATE_PATH = Path(__file__).resolve().parent / "artifacts" / "traffic_external_candidate.joblib"
 DEFAULT_EVAL_PATH = Path(__file__).resolve().parent / "evaluation.json"
 
 

@@ -48,14 +48,16 @@ def read_traffic(name: str, raw: bytes) -> tuple[pd.DataFrame, str]:
     return validated, mode
 
 
-def _predict(frame: pd.DataFrame, threshold=None) -> tuple[dict[str, Any] | None, str | None]:
+def _predict(frame: pd.DataFrame, threshold=None, model_path=None) -> tuple[dict[str, Any] | None, str | None]:
     """Giữ metadata để đối chiếu, chỉ đưa 9 đặc trưng vào mô hình."""
     try:
-        from ai_engine.predictor import predict_windows
+        from ai_engine.predictor import load_model_bundle, predict_windows
     except ImportError:
         return None, "Không tải được bộ dự đoán. Hãy kiểm tra các thư viện trong requirements.txt."
     try:
-        options = {} if threshold is None else {"decision_threshold": threshold}
+        options = {"model_path": model_path}
+        if threshold is not None:
+            options["decision_threshold"] = threshold
         result = predict_windows(frame[FEATURE_COLUMNS].copy(), **options)
     except Exception as exc:  # surface model and schema failures in the UI
         return None, f"Dự đoán thất bại: {exc}"
@@ -68,7 +70,7 @@ def _predict(frame: pd.DataFrame, threshold=None) -> tuple[dict[str, Any] | None
         metadata = frame[METADATA_COLUMNS].reset_index(drop=True)
         output = pd.concat([metadata, output.reset_index(drop=True)], axis=1)
         windows = output.to_dict(orient="records")
-        model_version = getattr(predict_windows, "MODEL_VERSION", "unknown")
+        model_version = load_model_bundle(model_path)["model_version"]
     elif isinstance(result, dict) and isinstance(result.get("windows"), list):
         windows = result["windows"]
         model_version = result.get("model_version", "unknown")
@@ -81,7 +83,7 @@ def _predict(frame: pd.DataFrame, threshold=None) -> tuple[dict[str, Any] | None
     }, None
 
 
-def _explain(frame, output, result, fingerprint):
+def _explain(frame, output, result, fingerprint, model_path=None):
     st.subheader("Vì sao mô hình dự đoán như vậy? (Giải thích SHAP từng cửa sổ)")
     peak = int(output["anomalous_probability"].argmax())
     index = int(
@@ -99,7 +101,7 @@ def _explain(frame, output, result, fingerprint):
         atk_badge = f" · {row['predicted_attack_type']}"
     st.text(f"{row['session_id']} · {row['window_start']} · {row['prediction']}{atk_badge}")
     try:
-        info = explain_window(frame.iloc[[index]], result["model_version"])
+        info = explain_window(frame.iloc[[index]], result["model_version"], model_path)
     except (ValueError, OSError, RuntimeError) as exc:
         st.info(str(exc))
         return
@@ -149,19 +151,25 @@ def render_traffic_analyzer_tab() -> None:
             st.warning(f"Không đọc được tệp mẫu. {exc}")
         st.caption("Mẫu minh họa chức năng. Dùng tệp có nhãn từ phiên mới để kiểm chứng độc lập.")
     threshold = None
+    model_path = None
     if uploaded is not None:
-        from ai_engine.predictor import load_model_bundle
+        from ai_engine.predictor import EXTERNAL_CANDIDATE_PATH, load_model_bundle
+        if EXTERNAL_CANDIDATE_PATH.exists() and st.checkbox(
+            "Thử mô hình bổ sung dữ liệu ngoài (thử nghiệm)", key="traffic_external_candidate"
+        ):
+            model_path = EXTERNAL_CANDIDATE_PATH
         try:
-            bundle = load_model_bundle()
+            bundle = load_model_bundle(model_path)
         except (ValueError, OSError, ImportError) as exc:
             st.error(f"Không tải được mô hình. {exc}")
             st.session_state.pop("traffic_result", None)
             return
-        if bundle.get("model_version") == "random_forest-awid3full-win1s-v2.0":
+        if model_path is None and bundle.get("model_version") == "random_forest-awid3full-win1s-v2.0":
             if st.checkbox("Ưu tiên phát hiện bất thường (ngưỡng 0,41)", key="traffic_sensitive"):
                 threshold = 0.41
                 st.caption("Ngưỡng thấp có thể tăng cảnh báo nhầm. Xem so sánh trong Model Evaluation.")
-    key = (uploaded.name, hashlib.sha256(uploaded.getbuffer()).digest(), threshold) if uploaded else None
+    key = (uploaded.name, hashlib.sha256(uploaded.getbuffer()).digest(), threshold,
+           bundle["model_version"], (model_path.stat().st_mtime_ns if model_path else 0)) if uploaded else None
     state = st.session_state
     if key is None or state.get("traffic_upload_fingerprint") != key:
         for field in ("traffic_result", "traffic_source", "traffic_input", "traffic_upload_fingerprint"):
@@ -197,6 +205,8 @@ def render_traffic_analyzer_tab() -> None:
     if pcap_aps:
         with st.expander(f"Cấu hình bảo mật tầng 2 (RSN / 802.11w PMF / WPS) của {len(pcap_aps)} AP trong PCAP"):
             st.dataframe(pd.DataFrame(pcap_aps), width="stretch", hide_index=True)
+            st.caption("Unknown nghĩa là tệp bắt gói chưa đủ để xác minh. "
+                       "Không thấy WPS IE không chứng minh WPS đã tắt; xem rsn_warning nếu RSN lỗi hoặc chưa hỗ trợ.")
 
     st.dataframe(frame.head(20), width="stretch", hide_index=True)
     with st.expander("Định dạng đầu vào"):
@@ -205,7 +215,7 @@ def render_traffic_analyzer_tab() -> None:
 
     if st.button("Phân tích lưu lượng", type="primary", key="traffic_predict_button"):
         st.session_state.pop("traffic_result", None)
-        result, error = _predict(frame, threshold)
+        result, error = _predict(frame, threshold, model_path)
         if error:
             st.error(error)
         else:
@@ -215,7 +225,7 @@ def render_traffic_analyzer_tab() -> None:
                 windows = result["windows"]
                 peak = max(range(len(windows)), key=lambda i: windows[i].get("anomalous_probability", 0))
                 try:
-                    explanation = explain_window(frame.iloc[[peak]], result["model_version"])
+                    explanation = explain_window(frame.iloc[[peak]], result["model_version"], model_path)
                     result["advice"] = (
                         f"Dòng {peak + 1} có xác suất bất thường cao nhất "
                         f"({explanation['probability']:.2%}). " + advise(explanation, result["decision_threshold"])
@@ -228,6 +238,17 @@ def render_traffic_analyzer_tab() -> None:
     if not result:
         st.info("Nhấn Phân tích lưu lượng để xem kết quả.")
         return
+    if model_path is None:
+        sensitive = result["decision_threshold"] == 0.41
+        recall = "32,14%" if sensitive else "25,41%"
+        downgrade = "18/904" if sensitive else "15/904"
+        st.warning(f"Kiểm thử trên ba phiên ngoài: recall chỉ {recall} ở ngưỡng đang chọn; "
+                   f"riêng phiên Downgrade phát hiện {downgrade} cửa sổ bất thường. "
+                   "Dự đoán Normal không loại trừ sự cố.")
+    else:
+        st.warning("Mô hình thử nghiệm được học thêm từ ba phiên ngoài đã công bố. "
+                   "Trên hai phiên bổ sung cùng kho dữ liệu, recall đạt 23,99%; "
+                   "chưa được xác minh trên nguồn và thiết bị độc lập mới.")
     windows = result.get("windows", [])
     st.caption(f"Ngưỡng cảnh báo cho kết quả này · {result['decision_threshold']:.2f}")
     output = pd.DataFrame(windows)
@@ -265,12 +286,12 @@ def render_traffic_analyzer_tab() -> None:
     display.insert(0, "Dòng", range(1, len(output) + 1))
     st.dataframe(display, width="stretch", hide_index=True)
     if "anomalous_probability" in output:
-        _explain(frame, output, result, key[1])
+        _explain(frame, output, result, key[1], model_path)
 
     try:
         from ai_engine.predictor import compute_shap_importance
 
-        shap_summary = compute_shap_importance(frame[FEATURE_COLUMNS].copy())
+        shap_summary = compute_shap_importance(frame[FEATURE_COLUMNS].copy(), model_path=model_path)
         with st.expander("Mức độ đóng góp đặc trưng toàn phiên theo SHAP — mean(|SHAP|)"):
             st.dataframe(shap_summary, width="stretch", hide_index=True)
     except Exception:

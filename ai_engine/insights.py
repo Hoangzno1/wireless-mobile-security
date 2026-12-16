@@ -66,8 +66,8 @@ def _extract_positive_shap(raw_sv: Any, expected_value: Any) -> tuple[np.ndarray
     return pos_sv, base_prob
 
 
-def explain_window(row, expected_version):
-    bundle = load_model_bundle()
+def explain_window(row, expected_version, model_path=None):
+    bundle = load_model_bundle(model_path)
     pipe = bundle["pipeline"]
     clf = pipe.named_steps["clf"]
     if bundle["model_version"] != expected_version:
