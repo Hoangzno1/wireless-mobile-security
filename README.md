@@ -113,7 +113,39 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
+Tab 1 mặc định chọn quét trực tiếp trên macOS/Windows. Nhấn nút quét để đọc cấu hình AP thật. Kịch bản mô phỏng là lựa chọn kiểm thử riêng và luôn được gắn nhãn. Giám sát lưu lượng Wi-Fi liên tục nằm đầu Tab 2.
+
+### Thí nghiệm cải thiện KRACK/EAPOL (chưa thay mô hình mặc định)
+
+Chạy `python -m ml_pipeline.improve_krack --output data/private_candidates/krack_candidate_v2` để huấn luyện 18 cấu hình Random Forest/Extra Trees/HistGradientBoosting, tăng trọng số mẫu KRACK, chọn cấu hình và ngưỡng bằng 5-fold group OOF có cách ly 10 giây chỉ trên train. Ràng buộc OOF FAR ≤2,5%, Precision ≥90%; tối ưu đồng thời Macro F1 và Recall KRACK. Dữ liệu test cũ đã được xem, chỉ dùng làm kiểm tra hồi quy.
+
+Chạy `python -m ml_pipeline.validate_krack_external data/private_candidates/krack_candidate_v2 --publish-review` để kiểm chứng bản ứng viên đã khóa trên PCAP KRACK do tác giả công bố và hai PCAP WPA2 tham chiếu của Wireshark, cố định commit/URL/SHA256. Không chạy mã tấn công và không thêm các PCAP này vào train. Gói thô chỉ nằm trong cache riêng, không đưa lên Git. Chỉ gán nhãn tấn công cho cửa sổ chứa gói 99/101 được tác giả chú giải; ngữ cảnh sau đó chưa rõ nhãn bị loại. Các mẫu WPA2 có nhãn âm theo ngữ cảnh bộ kiểm thử giao thức, không phải chứng nhận không có tấn công.
+
+Ứng viên Extra Trees (trọng số KRACK ×4, ngưỡng 0,46) tăng Recall KRACK trên tập cũ từ 26,67% lên 41,11%, Recall chung 75,55% →85,05%, Macro F1 86,68% →91,23%; FAR tăng 1,02% →2,03%. Nhưng cả bản cũ và ứng viên đều bỏ sót 1/1 cửa sổ KRACK được chú giải trong bản độc lập. Vì vậy ứng viên **không được triển khai mặc định**; artifact cũ giữ nguyên. Báo cáo so sánh và giới hạn nằm trong Tab 4 và `ai_engine/krack_improvement.json`. Tập độc lập này chỉ có một trace tấn công; không được suy diễn thành độ chính xác thực tế hoặc tiếp tục dùng để tinh chỉnh rồi gọi là test chưa từng thấy.
+
+Lưu ý nguyên nhân: train chỉ có 81 cửa sổ KRACK/EAPOL; nhiều cửa sổ không quan sát được EAPOL. Bộ 9 đặc trưng tổng hợp hiện chưa biểu diễn trực tiếp EAPOL message 3/replay counter hay CCMP PN/nonce reuse. Cần tập huấn luyện có các đặc trưng giao thức này và nguồn kiểm thử mới để chứng minh cải thiện KRACK ngoài chiến dịch đã biết.
+
+### Giám sát Wi-Fi thật liên tục trên MacBook
+
+**Xem lại sau khi đóng/mở app:** kết quả giám sát được tự lưu cục bộ trong `~/.local/share/wifi-security-analyzer/last_capture.json`, gồm tối đa 120 cửa sổ gần nhất của một phiên và cấu hình AP tại lần lưu. Mở lại Tab 2 → **Kết quả đã lưu trên máy** để xem biểu đồ, bảng dự đoán hoặc tải CSV mà không bật Sniffer. Kết quả khôi phục luôn được đánh dấu đã lưu, không được coi là nguồn trực tiếp mới. Không tự bật bắt sóng khi mở app. Tên mạng/BSSID có thể nằm trong bản lưu riêng trên máy, ngoài repo. Nếu phiên cũ chưa kịp lưu, dùng **Khôi phục từ bản Sniffer gần nhất** khi PCAP gốc vẫn còn trong /var/tmp. Lưu này chỉ giữ kết quả lần gần nhất, không phải toàn bộ lịch sử bắt gói.
+
+**Nguồn khuyên dùng trên MacBook này: Sniffer của macOS.** Đã kiểm chứng bản thu mới ở kênh 6 / 20MHz có khung 802.11 thật. Trong Tab 2, giữ chọn **Đọc trực tiếp từ Sniffer macOS**, bật theo dõi, rồi bấm Start trong Wireless Diagnostics → Window → Sniffer. Giữ Sniffer chạy để theo dõi liên tục; bấm Stop để kết thúc. Không cần chạy lệnh sudo/tcpdump cho nguồn này. Ứng dụng chỉ đọc phần PCAP mới, giữ bản ghi chưa đầy đủ cho lần đọc tiếp, không phát lại file cũ như dữ liệu trực tiếp. Nguồn Sniffer ghi PCAP thô vào /var/tmp; không đưa các bản này lên Git. Các bước lệnh Terminal dưới đây chỉ áp dụng nếu bỏ chọn nguồn Sniffer để dùng bộ thu tcpdump dự phòng.
+
+Nếu bộ thu thập chạy nhưng nhận 0 khung: xem số byte, số bản ghi PCAP, lỗi giải mã và thông báo driver trong Tab 2. `bytes_received=0` nghĩa là tcpdump chưa gửi dữ liệu; có bản ghi nhưng không có khung 802.11 là vấn đề giải mã/định dạng. Sau khi cập nhật code, cần Ctrl+C rồi chạy lại lệnh trong Terminal để nạp bản mới; tải lại trang web không khởi động lại tiến trình sudo. Việc tiến trình còn chạy chưa chứng minh monitor mode đang thu được gói.
+
+Quét thật là mặc định. **Tùy chọn nâng cao → Kịch bản mô phỏng (Demo)** luôn có sẵn để dự phòng khi máy thiếu quyền hoặc không hỗ trợ thu thập; chỉ chạy khi chủ động chọn và luôn gắn nhãn mô phỏng. Không tự chuyển sang demo khi quét thật gặp lỗi. Trong luồng thật, cấu hình AP được đánh giá bằng bộ luật trên quan sát thật; Isolation Forest dùng lịch sử thật đủ số cặp đo; mô hình lưu lượng dùng artifact AWID3/SOHO đã huấn luyện. Thiếu dữ liệu được ghi là chưa xác minh. Tệp Ethernet không được đưa vào mô hình Wi-Fi.
+
+Các công cụ và artifact mô phỏng được giữ để trình diễn dự phòng và tái lập nghiên cứu ngoại tuyến. Demo ở Tab 1 không cần cấu hình biến môi trường. Biến `WIFI_ENABLE_EXPERIMENTS=1` chỉ mở thêm các bảng đánh giá/mô hình thử nghiệm. Bộ `pytest` cũ bật biến này bằng fixture; `tests/test_production_mode.py` tắt biến để kiểm tra mặc định quét thật và lựa chọn demo dự phòng. Chạy đầy đủ bằng `python -m pytest tests -q`.
+
+1. Vào Tab 2 → **Giám sát Wi-Fi thật liên tục trên MacBook** → mở phần thiết lập.
+2. Bật **Theo dõi nguồn thu thập thật** để tạo thư mục snapshot riêng trong `~/Library/Caches/wifi-security-analyzer`.
+3. Copy hai dòng lệnh được tạo theo đúng venv và repo sang Terminal. Chỉ bộ thu thập chạy qua `sudo`; Streamlit chạy bằng tài khoản thường.
+4. Sau khi nhập mật khẩu quản trị trong Terminal, giao diện đọc snapshot mỗi khoảng 2 giây và dự đoán trên các cửa sổ một giây đã hoàn tất. Không cần upload PCAP hay CSV.
+5. Dừng bắt gói bằng **Ctrl+C trong Terminal**. Tắt công tắc trong UI chỉ dừng việc đọc snapshot.
+
+Bộ thu thập yêu cầu card/driver hỗ trợ `tcpdump -I -y IEEE802_11_RADIO`. Monitor mode có thể ngắt kết nối Wi-Fi trên card tích hợp; trang localhost vẫn hoạt động. Chỉ quan sát kênh đang thu, không đồng nghĩa giám sát toàn bộ kênh hoặc toàn bộ WLAN. Nếu thiếu quyền hoặc không hỗ trợ monitor, hệ thống hiển thị lỗi, không thay bằng Ethernet hay dữ liệu giả.
+
+Gói thô không được ghi ra đĩa. Snapshot chỉ giữ tối đa 120 cửa sổ đặc trưng và tối đa 256 AP có Beacon/Probe trong 60 giây gần nhất. Snapshot chứa định danh AP thật, chỉ dùng cục bộ, nằm ngoài repo. Cảnh báo kèm số khung bỏ do quá tải/đến muộn; mất dữ liệu hoặc nguồn cũ không được diễn giải thành mạng an toàn. SHAP không tính cho mọi giây trực tiếp để giảm độ trễ. Nút **Cập nhật AP và lưu lượng sang trang tư vấn** chia sẻ kết quả thật sang các trang báo cáo.
 
 ### Kiểm tra quét trực tiếp trên Windows
 
@@ -122,6 +154,26 @@ Chạy ứng dụng trên máy Windows có card WiFi. Trong Tab 1, chọn **Qué
 Tùy chọn **Tự động quét mỗi 60 giây** mặc định tắt và cần Streamlit có `st.fragment`. Khi bật, bộ đếm chờ 60 giây trước lần quét đầu. Muốn quét ngay, nhấn **Quét WiFi ngay**. Sau mỗi lần quét tự động hoặc thủ công, kể cả lần thất bại, bộ đếm bắt đầu lại từ 60 giây. Chuyển tab trong dashboard không làm quét sớm. Tắt tùy chọn để hủy lịch. Cảnh báo hết hạn được thay bằng thông báo thành công khi Windows xác nhận lần quét sau. Độ đầy đủ dữ liệu tính theo số tiêu chí quan sát trực tiếp trên tổng số 4 tiêu chí. Một SSID có thể xuất hiện trên nhiều dòng với BSSID khác nhau.
 
 Chạy kiểm thử ngoại tuyến bằng `python -m unittest discover -s tests -p "test_windows_refresh.py" -v`.
+
+#### Demo macOS và PCAP
+
+- Tab 1 chọn **Quét trực tiếp (macOS)** để đọc `system_profiler`. macOS có thể che SSID/BSSID; các MAC thay thế chỉ là định danh tạm, mã hóa được suy luận từ tên chế độ bảo mật, PMF/WPS chưa xác minh.
+- Chọn **Mac Sniffer (.pcap mới nhất)** sau khi ghi và dừng Wireless Diagnostics → Window → Sniffer; ứng dụng đọc bản bắt gói mới nhất trong `/var/tmp`.
+- Tab 2 tải PCAP, mở mục cấu hình tầng 2 và chọn **Chấm điểm AP và kiểm tra Evil Twin**. Kết quả chia sẻ sang Tab 3; các cửa sổ lưu lượng vẫn được phân tích riêng.
+- Tab 2/4 gom cảnh báo cùng phiên cách nhau tối đa 5 giây thành đợt. Đây là tổng hợp để điều tra, chưa phải số liệu Recall/FAR cấp phiên và không đổi nhãn từng giây.
+- Tab 3 dùng một báo cáo PDF tổng hợp qua ReportLab Unicode.
+
+Định danh tạm của macOS không được dùng để nối lịch sử AP, kể cả khi lưu SQLite. Cảnh báo quyền riêng tư được tách khỏi trạng thái quét chưa xác nhận. Đổi chế độ/kịch bản ở Tab 1 sẽ xóa kết quả AP hiện tại; AP nhập từ PCAP vẫn giữ qua các lần chạy lại UI nếu không đổi chế độ, có hiển thị tên bản ghi và nút xóa.
+
+Giải thích Random Forest dùng trực tiếp SHAP trên thang xác suất: điểm nền cộng các đóng góp bằng xác suất mô hình. SHAP tổng hợp được giữ trong phiên và lấy mẫu cố định tối đa 500 cửa sổ; giải thích từng giây vẫn dùng cửa sổ được chọn. Lỗi giải mã cấu hình AP được hiển thị riêng thay vì giả định không có AP.
+
+Tab 4 → **Đối chiếu mô hình hiện tại với từng phiên kiểm thử** có Precision/Recall/FAR cấp phiên, Precision/Recall cấp đợt và độ trễ phát hiện. Đợt thật là chuỗi giây có nhãn Anomalous liên tiếp; đợt dự đoán gom cảnh báo cách nhau tối đa 5 giây, chỉ được tính phát hiện nếu có cảnh báo thực sự trong đợt thật. Báo nhầm/giờ dùng số giây Normal có nhãn được quan sát, không ngoại suy thành tỷ lệ triển khai thực tế. Không chỉnh mô hình hoặc chọn ngưỡng bằng các chỉ số test này. Mục tiêu OOF FAR 2,5% hiện là mức phạt mềm trong hàm chọn ngưỡng.
+
+CI trong `.github/workflows/tests.yml` chạy `python -m pytest tests -q` với Python 3.11 trên Windows, macOS và Linux khi push/PR. Kiểm thử dùng dữ liệu ngoại tuyến và giả lập backend hệ điều hành; vẫn cần kiểm tra quét thật trên máy Windows trước buổi demo.
+
+Môi trường đã kiểm thử: Python 3.11, scikit-learn 1.9.1 và Streamlit 1.68. Giữ phiên bản scikit-learn trong requirements khớp artifact đã huấn luyện; khi đổi phiên bản cần huấn luyện và kiểm định lại mô hình. Dùng Python 3.11 để tái lập, không giả định Python 3.10 tương thích.
+
+`ml_pipeline/generate_synthetic.mjs` chỉ là công cụ build ngoại tuyến, cần Node.js 18+ khi tái sinh dữ liệu AP mô phỏng và `synthetic.json` bằng `node ml_pipeline/generate_synthetic.mjs`. Chạy ứng dụng, PCAP và mô hình lưu lượng không cần Node.js; script sẽ ghi lại các artifact mô phỏng.
 
 ### Kiểm tra bốn kịch bản mô phỏng
 

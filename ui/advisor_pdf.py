@@ -72,7 +72,7 @@ def _sections(rows, series, stamp, private, origin, stale):
     valid = sum(snapshot is not None for _, snapshot in series)
     story = [p("Báo cáo bảo mật Wi-Fi", 21, "#124A54", True),
              p(f"{stamp or 'Chưa rõ thời điểm'}   /   {len(rows)} AP   /   {urgent} AP cần ưu tiên"),
-             p("Rủi ro cấu hình theo AI   ·   " + "   ·   ".join(f"{k} {v}" for k,v in counts.items())),
+             p("Rủi ro cấu hình   ·   " + "   ·   ".join(f"{k} {v}" for k,v in counts.items())),
              p(f"Lịch sử {origin} gồm {valid} lượt hợp lệ cùng nguồn. Chênh lệch tín hiệu từ "
                "20 điểm phần trăm được ghi để theo dõi. Cảnh báo không xác nhận tấn công. "
                "Báo cáo này không ghép dữ liệu lưu lượng từ tệp."),
@@ -84,7 +84,7 @@ def _sections(rows, series, stamp, private, origin, stale):
         title = r["ref"] if private else f"{r['ref']}   {r['name']}   {r['mac']}"
         block = [p(title, 13, "#12665F", True),
                  p(f"Hạng {r['grade']}   /   Điểm {r['score'] if r['score'] is not None else '—'}"
-                   f"   /   AI {r['risk']}"),
+                   f"   /   Rủi ro {r['risk']}"),
                  p("   ·   ".join(f"{k} {v}" for k,v in zip(("Xác thực","Mã hóa","PMF","WPS"),r["fields"])))]
         for priority, risk, fix in r["issues"]:
             block.append(p(f"{priority}   •   {risk}. {fix}", 10, "#943515" if priority=="Cao" else "#223D50"))

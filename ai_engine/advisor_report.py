@@ -6,15 +6,11 @@ from hashlib import sha256
 from math import isfinite
 
 from ai_engine.ap_model import CODES, LEVELS, UNKNOWN, inputs
-from ai_engine.synthetic import expanded_model
 
 
 def _safe_fields(ap):
     values, _ = inputs(ap)
-    try:
-        codes = expanded_model()["codes"]
-    except (OSError, KeyError, ValueError):
-        codes = CODES
+    codes = ({**CODES[0], "WPA/WPA2-Personal": 2.5, "WPA/WPA2-Enterprise": 2.75}, *CODES[1:])
     return tuple(v if v in mapping else "Unknown" for v, mapping in zip(values, codes))
 
 def number(value, maximum=100):
@@ -30,6 +26,9 @@ def clean(value):
 
 
 def identity(ap):
+    from core.scan_history import trackable
+    if ap.get("source") == "live_macos" and not trackable(ap):
+        return None
     value = ap.get("bssid") or ap.get("ap_id") or ap.get("bssid_hash")
     value = clean(value).lower()
     if value in ("", "unknown", "n/a", "ẩn", "00:00:00:00:00:00"):

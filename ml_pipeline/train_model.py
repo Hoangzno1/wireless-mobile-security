@@ -266,7 +266,7 @@ def calibrate_oof_threshold(
         tn, fp = int(cm[0, 0]), int(cm[0, 1])
         far = fp / (fp + tn) if (fp + tn) > 0 else 0.0
         macro_f1 = float(f1_score(y_train, preds, average="macro", zero_division=0))
-        # Trong WIDS thực tế, mô hình phải đạt Macro F1 cao đồng thời giữ tỷ lệ báo động giả thấp (<= 2.5%)
+        # Mục tiêu mềm: phạt FAR vượt 2.5%, không áp đặt ràng buộc cứng.
         score = macro_f1 - 2.5 * max(0.0, far - 0.025)
         if score > best_score:
             best_score = score

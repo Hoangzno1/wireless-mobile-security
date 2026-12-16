@@ -15,6 +15,18 @@ DB = Path(__file__).resolve().parents[1] / "data" / "scan_history.sqlite3"
 FIELDS = ("authentication", "encryption", "pmf_status", "wps_status")
 
 
+def trackable(ap):
+    """Temporary macOS addresses must never join observations across scans."""
+    address = (ap.get("bssid") or "").strip().lower()
+    return bool(address and address not in {"unknown", "n/a", "00:00:00:00:00:00"}
+                and not (ap.get("source") == "live_macos" and address.startswith("02:ca:fe:00:")))
+
+
+def is_stale(scan):
+    """Honor explicit scan status while accepting snapshots from older versions."""
+    return scan.get("scan_status") == "unconfirmed" if "scan_status" in scan else bool(scan.get("refresh_warning"))
+
+
 def observation(ap):
     """Store measurements separately from the four fields compared by the history table."""
     values = {k: ap[k] for k in FIELDS}
@@ -40,11 +52,11 @@ def record(scan, path=DB, *, store_ssid=False):
         current, changes = {}, []
         for ap in scan["scored_networks"]:
             address = ap.get("bssid", "").strip().lower()
-            if not address or address in {"unknown", "n/a", "00:00:00:00:00:00"}:
+            if not trackable(ap):
                 continue
             token = blake2b(address.encode(), key=salt, digest_size=16).hexdigest()
             current[token] = observation(ap)
-            if scan.get("refresh_warning"):
+            if is_stale(scan):
                 current[token]["unconfirmed"] = True
             if store_ssid:
                 current[token]["ssid"] = ap.get("ssid") or ""
@@ -74,7 +86,8 @@ def prior_observations(scan, path=None, *, with_stamps=False):
         keys = []
         for ap in scan["scored_networks"]:
             address = ap.get("bssid", "").strip().lower()
-            keys.append(blake2b(address.encode(), key=row[0], digest_size=16).hexdigest())
+            keys.append(blake2b(address.encode(), key=row[0], digest_size=16).hexdigest()
+                        if trackable(ap) else None)
         raw = db.execute("SELECT snapshot, stamp FROM scans WHERE source=? AND id<? ORDER BY id DESC LIMIT 60",
                          (scan["scan_mode"], scan["history_id"]))
         history = [(stamp, json.loads(snapshot)) if with_stamps else json.loads(snapshot)

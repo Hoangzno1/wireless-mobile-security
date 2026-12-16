@@ -14,6 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class APTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch("ui.tab_live_scanner._scan_platform", return_value="Windows")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_artifact_and_training(self):
         self.assertEqual(json.loads(json.dumps(train())), load_model())
 
@@ -33,6 +38,7 @@ class APTests(unittest.TestCase):
     def test_automatic_analysis_and_file_independence(self):
         app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
         self.assertNotIn("wifi_scan_result", app.session_state)
+        app.radio(key="live_scanner_mode").set_value("Chạy demo").run()
         app.button[0].click().run()
         scan = app.session_state["wifi_scan_result"]
         self.assertEqual(len(scan["ap_analysis"]["results"]), len(scan["scored_networks"]))
@@ -64,7 +70,7 @@ class APTests(unittest.TestCase):
         with patch("ui.tab_live_scanner.scan_wifi_windows_with_status",
                    side_effect=[(aps, None, "timeout"), (aps[1:], None, None), ([], "error", None)]):
             app.button[0].click().run()
-            table = next(t.value for t in app.dataframe if "Rủi ro AI" in t.value.columns)
+            table = next(t.value for t in app.dataframe if "Rủi ro cấu hình" in t.value.columns)
             self.assertEqual(table["BSSID"].nunique(), 2)
             self.assertEqual(table["Tên WiFi (SSID)"].nunique(), 1)
             self.assertTrue(app.warning)
@@ -72,5 +78,5 @@ class APTests(unittest.TestCase):
             self.assertEqual(len(app.session_state["wifi_scan_result"]["ap_analysis"]["results"]), 1)
             app.button[0].click().run()
             self.assertNotIn("wifi_scan_result", app.session_state)
-            self.assertFalse(any("Rủi ro AI" in t.value.columns for t in app.dataframe))
+            self.assertFalse(any("Rủi ro cấu hình" in t.value.columns for t in app.dataframe))
             self.assertFalse(app.exception)

@@ -90,11 +90,11 @@ def analyze(history, keys, aps, stale=False):
     for i, ap in enumerate(aps):
         key = keys[i] if i < len(keys) else None
         detail, current = _describe(history, key, ap)
-        from ai_engine.synthetic import predict_transition
         detail["has_current_pair"] = current is not None and not stale
-        detail["synthetic_pattern"] = (
-            predict_transition(current) if current is not None and not stale else None
-        )
+        detail["synthetic_pattern"] = None
+        if ap.get("source") == "simulation" and current is not None and not stale:
+            from ai_engine.synthetic import predict_transition
+            detail["synthetic_pattern"] = predict_transition(current)
         records.append(detail)
         if stale:
             detail.update(status="Chưa xác nhận quét", changes=[], channel=None, delta=None)
@@ -142,7 +142,7 @@ def update_history(scan, state):
     """If saving is disabled, retain measurements only in this Streamlit session."""
     source = scan["scan_mode"]
     aps = scan["scored_networks"]
-    stale = bool(scan.get("refresh_warning"))
+    stale = scan_history.is_stale(scan)
     if scan.get("history_id"):
         try:
             history, keys = scan_history.prior_observations(scan, with_stamps=True)
@@ -160,7 +160,7 @@ def update_history(scan, state):
     current = {}
     for ap in aps:
         address = ap.get("bssid", "").strip().lower()
-        if address in ("", "unknown", "n/a", "00:00:00:00:00:00"):
+        if not scan_history.trackable(ap):
             keys.append(None)
             continue
         key = blake2b(address.encode(), key=salt, digest_size=16).hexdigest()

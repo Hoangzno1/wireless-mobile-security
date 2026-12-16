@@ -55,6 +55,10 @@ def _build_report(
         summary = scan.get("summary", {})
         if scan.get("refresh_warning"):
             lines.append(f"- Cảnh báo: {scan['refresh_warning']} Danh sách WiFi có thể chưa cập nhật.")
+        if scan.get("privacy_warning"):
+            lines.append(f"- Giới hạn định danh: {scan['privacy_warning']}")
+        if scan.get("capture_source"):
+            lines.append(f"- Bản ghi AP: {'đã ẩn' if anonymous else scan['capture_source']}")
         lines += [
             f"- Nguồn: {scan.get('scan_mode', 'không rõ')}",
             f"- Thời điểm quét: {scan.get('scanned_at', 'không rõ')}",
@@ -70,8 +74,9 @@ def _build_report(
         predictions = analysis.get("results", [])
         if predictions:
             lines.append(
-                f"AI cấu hình {analysis['version']} học từ dữ liệu mô phỏng. "
-                "Mức rủi ro thử nghiệm tách biệt với điểm theo luật."
+                ("Đánh giá cấu hình bằng bộ luật từ dữ liệu quan sát thực tế."
+                 if analysis.get("version") == "observed-config-rules-v1" else
+                 f"AI cấu hình {analysis['version']} học từ dữ liệu mô phỏng; chỉ dùng kiểm thử.")
             )
         for i, ap in enumerate(scan.get("scored_networks", [])):
             lines.append(
@@ -80,7 +85,8 @@ def _build_report(
             )
             if i < len(predictions):
                 item = predictions[i]
-                lines.append(f"- Rủi ro AI: {item['risk']} · {item['reason']}")
+                label = "Rủi ro cấu hình" if analysis.get("version") == "observed-config-rules-v1" else "Rủi ro AI"
+                lines.append(f"- {label}: {item['risk']} · {item['reason']}")
                 if item.get("summary"):
                     lines.append("- " + item["summary"])
                 for note in item.get("notes", []):
@@ -152,6 +158,12 @@ def render_security_advisor_tab() -> None:
     render_dashboard()
     scan = st.session_state.get("wifi_scan_result")
     traffic = st.session_state.get("traffic_result")
+    if st.session_state.get("live_monitor_enabled"):
+        traffic = st.session_state.get("live_traffic_result") or traffic
+    if not traffic:
+        traffic = (st.session_state.get("saved_live_capture") or {}).get("traffic")
+    if traffic and traffic.get("restored"):
+        st.info("Đang tư vấn từ kết quả đã lưu trên máy, không phải dữ liệu thu trực tiếp hiện tại.")
     if not scan and not traffic:
         st.info("Chưa có kết quả phân tích. Hãy chạy quét WiFi hoặc phân tích tệp ở các tab tương ứng.")
         return
@@ -171,11 +183,15 @@ def render_security_advisor_tab() -> None:
         )
         if scan.get("refresh_warning"):
             st.warning("Windows chưa xác nhận quét mới. Danh sách WiFi có thể đã cũ.")
+        if scan.get("privacy_warning"):
+            st.warning(scan["privacy_warning"])
+        if scan.get("capture_source"):
+            st.text(f"Bản ghi AP: {scan['capture_source']}")
         predictions = scan.get("ap_analysis", {}).get("results", [])
         if predictions:
             high = sum(item["risk"] == "Cao" for item in predictions)
             st.caption(
-                f"AI cấu hình thử nghiệm đánh dấu {high} AP rủi ro cao. "
+                f"Đánh giá cấu hình đánh dấu {high} AP rủi ro cao. "
                 "Chỉ số rủi ro cao phía trên tính theo hạng D/F của Tab 1."
             )
         for i, ap in enumerate(scan.get("scored_networks", [])):
@@ -188,7 +204,7 @@ def render_security_advisor_tab() -> None:
             ):
                 with st.expander(f"Ưu tiên xử lý: {ap.get('ssid')} — {ap.get('grade')} ({_score(ap.get('score'))})"):
                     if item:
-                        st.text(f"AI cấu hình · {item['risk']} · {item['reason']}")
+                        st.text(f"Cấu hình · {item['risk']} · {item['reason']}")
                         if item.get("summary"):
                             st.write(item["summary"])
                     for finding in ap.get("findings", []):

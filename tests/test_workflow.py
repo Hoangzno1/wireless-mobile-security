@@ -17,10 +17,17 @@ SAMPLE = (ROOT / "data/samples/sample_valid_traffic.csv").read_bytes()
 
 
 def app():
-    return AppTest.from_file(str(ROOT / "app.py"), default_timeout=25).run()
+    result = AppTest.from_file(str(ROOT / "app.py"), default_timeout=25).run()
+    result.radio(key="live_scanner_mode").set_value("Chạy demo").run()
+    return result
 
 
 class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch("ui.tab_live_scanner._scan_platform", return_value="Windows")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_modes_and_report(self):
         a = app()
         a.button[0].click().run()
@@ -138,10 +145,9 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(mode, "ethernet_managed")
                 a = app()
                 a.file_uploader[0].upload(path.name, path.read_bytes()).run()
-                a.button(key="traffic_predict_button").click().run()
-                payload = a.session_state["traffic_result"]
-                self.assertIn("chỉ để tham khảo", _build_report(None, payload))
-                self.assertEqual(payload["capture_mode"], mode)
+                self.assertFalse(any(b.key == "traffic_predict_button" for b in a.button))
+                self.assertNotIn("traffic_result", a.session_state)
+                self.assertTrue(any("thiếu các đặc trưng vô tuyến" in error.value for error in a.error))
                 self.assertFalse(a.exception)
 
     def test_history_isolation(self):

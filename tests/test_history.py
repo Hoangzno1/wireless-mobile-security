@@ -19,6 +19,9 @@ def sample(stamp, ids, auth="WPA3", source="live_netsh"):
 
 class HistoryTests(unittest.TestCase):
     def setUp(self):
+        patcher = patch("ui.tab_live_scanner._scan_platform", return_value="Windows")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "history.sqlite3"

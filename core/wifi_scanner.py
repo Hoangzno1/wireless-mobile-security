@@ -8,6 +8,7 @@ Chức năng chính:
 
 from __future__ import annotations
 
+import json
 import platform
 import re
 import subprocess
@@ -52,6 +53,16 @@ def signal_percent_to_dbm(signal_percent: int) -> int:
     if pct >= 100:
         return -50
     return int(round((pct / 2.0) - 100.0))
+
+
+def dbm_to_signal_percent(rssi_dbm: int) -> int:
+    """Quy đổi RSSI thực tế (dBm, thường -100..-35) sang thang phần trăm 0–100%."""
+    dbm = int(rssi_dbm)
+    if dbm <= -100:
+        return 0
+    if dbm >= -50:
+        return 100
+    return max(0, min(100, int(round(2.0 * (dbm + 100.0)))))
 
 
 def infer_band_from_channel(channel: int) -> str:
@@ -480,3 +491,240 @@ def load_simulated_networks(scenario_key: str = "mixed_campus") -> List[WiFiNetw
             )
         )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Quét trực tiếp trên macOS (SPAirPortDataType) & Cầu nối Beacon từ PCAP
+# ---------------------------------------------------------------------------
+_MACOS_SECURITY_MODE_MAP: Dict[str, Tuple[str, str]] = {
+    "spairport_security_mode_none": ("Open", "None"),
+    "none": ("Open", "None"),
+    "spairport_security_mode_wep": ("WEP", "WEP"),
+    "wep": ("WEP", "WEP"),
+    "spairport_security_mode_wpa_personal": ("WPA-Personal", "TKIP"),
+    "spairport_security_mode_wpa_enterprise": ("WPA-Enterprise", "TKIP"),
+    "spairport_security_mode_wpa2_personal_mixed": ("WPA/WPA2-Personal", "TKIP/CCMP"),
+    "spairport_security_mode_wpa_wpa2_personal": ("WPA/WPA2-Personal", "TKIP/CCMP"),
+    "spairport_security_mode_wpa2_enterprise_mixed": ("WPA/WPA2-Enterprise", "TKIP/CCMP"),
+    "spairport_security_mode_wpa2_personal": ("WPA2-Personal", "CCMP/AES"),
+    "spairport_security_mode_wpa2_enterprise": ("WPA2-Enterprise", "CCMP/AES"),
+    "spairport_security_mode_wpa3_transition": ("WPA2/WPA3-Transition", "CCMP/AES"),
+    "spairport_security_mode_wpa3_personal": ("WPA3-Personal", "CCMP/AES"),
+    "spairport_security_mode_wpa3_enterprise": ("WPA3-Enterprise", "GCMP-256"),
+}
+
+
+def _map_macos_security(raw_mode: Optional[str]) -> Tuple[str, str]:
+    token = (raw_mode or "").strip().lower()
+    if token in _MACOS_SECURITY_MODE_MAP:
+        auth_raw, enc_raw = _MACOS_SECURITY_MODE_MAP[token]
+        return normalize_auth(auth_raw), normalize_encryption(enc_raw)
+    if "wpa3" in token and "wpa2" in token:
+        return normalize_auth("WPA2/WPA3-Transition"), normalize_encryption("CCMP/AES")
+    if "wpa3" in token and "enterprise" in token:
+        return normalize_auth("WPA3-Enterprise"), normalize_encryption("GCMP-256")
+    if "wpa3" in token:
+        return normalize_auth("WPA3-Personal"), normalize_encryption("CCMP/AES")
+    if "wpa2" in token and "mixed" in token:
+        return normalize_auth("WPA/WPA2-Personal"), normalize_encryption("TKIP/CCMP")
+    if "wpa2" in token and "enterprise" in token:
+        return normalize_auth("WPA2-Enterprise"), normalize_encryption("CCMP/AES")
+    if "wpa2" in token:
+        return normalize_auth("WPA2-Personal"), normalize_encryption("CCMP/AES")
+    if "wpa" in token:
+        return normalize_auth("WPA-Personal"), normalize_encryption("TKIP")
+    if "wep" in token:
+        return normalize_auth("WEP"), normalize_encryption("WEP")
+    if "none" in token or "open" in token:
+        return normalize_auth("Open"), normalize_encryption("None")
+    return "Unknown", "Unknown"
+
+
+def parse_macos_airport_json(raw_json: str) -> Tuple[List[WiFiNetwork], bool]:
+    """Phân tích JSON từ `system_profiler SPAirPortDataType -json` trên macOS.
+
+    Trả về `(networks, has_redacted_ssid)`. Khi macOS bật Location Privacy ẩn tên mạng
+    (`<redacted>`), mỗi AP được gán nhãn phân biệt `<SSID ẩn bởi macOS #k>` để giao diện
+    vẫn chấm điểm chuẩn xác thực, mã hóa, kênh, băng tần và RSSI mà không báo nhầm Evil Twin.
+    """
+    if not raw_json or not raw_json.strip():
+        return [], False
+    payload = json.loads(raw_json)
+    air_list = payload.get("SPAirPortDataType") or []
+    if not air_list or not isinstance(air_list, list):
+        return [], False
+
+    interfaces = air_list[0].get("spairport_airport_interfaces") or []
+    entries: List[Tuple[Dict[str, Any], bool]] = []
+    for iface in interfaces:
+        cur = iface.get("spairport_current_network_information")
+        if isinstance(cur, dict) and cur:
+            entries.append((cur, True))
+        for item in iface.get("spairport_airport_other_local_wireless_networks") or []:
+            if isinstance(item, dict) and item:
+                entries.append((item, False))
+
+    ch_re = re.compile(r"^\s*(\d+)")
+    sig_re = re.compile(r"(-?\d+)\s*dBm")
+    networks: List[WiFiNetwork] = []
+    has_redacted = False
+
+    for idx, (entry, is_current) in enumerate(entries, start=1):
+        raw_name = str(entry.get("_name") or "").strip()
+        if not raw_name:
+            ssid = "<Hidden SSID>"
+        elif raw_name == "<redacted>":
+            has_redacted = True
+            suffix = " (Đang kết nối)" if is_current else ""
+            ssid = f"<SSID ẩn bởi macOS #{idx}{suffix}>"
+        else:
+            ssid = raw_name
+
+        raw_bssid = str(entry.get("spairport_network_bssid") or "").strip().lower()
+        if re.fullmatch(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}", raw_bssid):
+            bssid = raw_bssid
+        else:
+            bssid = f"02:ca:fe:00:{(idx >> 8) & 0xff:02x}:{idx & 0xff:02x}"
+
+        auth_norm, enc_norm = _map_macos_security(entry.get("spairport_security_mode"))
+
+        raw_ch = str(entry.get("spairport_network_channel") or "")
+        m_ch = ch_re.match(raw_ch)
+        channel = int(m_ch.group(1)) if m_ch else 0
+        if "6ghz" in raw_ch.lower():
+            band = "6 GHz"
+        elif "5ghz" in raw_ch.lower():
+            band = "5 GHz"
+        elif "2ghz" in raw_ch.lower() or "2.4ghz" in raw_ch.lower():
+            band = "2.4 GHz"
+        else:
+            band = infer_band_from_channel(channel)
+
+        raw_sig = str(entry.get("spairport_signal_noise") or "")
+        m_sig = sig_re.search(raw_sig)
+        rssi_dbm = int(m_sig.group(1)) if m_sig else -75
+        sig_pct = dbm_to_signal_percent(rssi_dbm)
+        phy = str(entry.get("spairport_network_phymode") or "Unknown").strip() or "Unknown"
+
+        networks.append(
+            WiFiNetwork(
+                ssid=ssid,
+                bssid=bssid,
+                authentication=auth_norm,
+                encryption=enc_norm,
+                signal_percent=sig_pct,
+                rssi_dbm=rssi_dbm,
+                radio_type=phy,
+                band=band,
+                channel=channel,
+                pmf_status="Unknown",
+                wps_status="Unknown",
+                source="live_macos",
+            )
+        )
+
+    return networks, has_redacted
+
+
+def scan_wifi_macos_with_status(timeout: int = 15) -> Tuple[List[WiFiNetwork], Optional[str], Optional[str]]:
+    """Quét WiFi trực tiếp trên macOS qua `system_profiler SPAirPortDataType -json`."""
+    if platform.system().lower() != "darwin":
+        return [], "Chức năng quét trực tiếp macOS chỉ hỗ trợ hệ điều hành macOS.", None
+
+    try:
+        completed = subprocess.run(
+            ["system_profiler", "SPAirPortDataType", "-json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError:
+        return [], "Không tìm thấy công cụ `system_profiler` trên macOS.", None
+    except subprocess.TimeoutExpired:
+        return [], f"Quá thời gian chờ ({timeout}s) khi quét WiFi trên macOS.", None
+    except Exception as exc:
+        return [], f"Lỗi khi quét WiFi trên macOS: {exc}", None
+
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip() or f"Mã lỗi {completed.returncode}"
+        return [], f"Không thể đọc dữ liệu WiFi macOS: {detail}", None
+
+    try:
+        networks, has_redacted = parse_macos_airport_json(completed.stdout)
+    except Exception as exc:
+        return [], f"Không thể phân tích dữ liệu WiFi macOS: {exc}", None
+
+    if not networks:
+        return [], "Không tìm thấy mạng WiFi nào quanh thiết bị. Hãy kiểm tra Wi-Fi đã bật trên macOS.", None
+
+    warning = None
+    if has_redacted:
+        warning = (
+            "macOS ẩn tên mạng/MAC qua Location Privacy (<redacted>). "
+            "Hệ thống vẫn chấm điểm chuẩn xác thực, mã hóa, kênh và cường độ sóng thực tế; "
+            "để lấy đủ SSID, BSSID thật, 802.11w PMF và WPS từ không gian sóng, hãy dùng chế độ "
+            "'Bóc tách Beacon từ Mac Sniffer (.pcap)'."
+        )
+    return networks, None, warning
+
+
+def networks_from_pcap_aps(
+    pcap_aps: List[Dict[str, Any]],
+    source: str = "pcap_beacon",
+) -> List[WiFiNetwork]:
+    """Chuyển danh sách AP giải mã từ khung 802.11 Beacon/Probe trong PCAP sang `WiFiNetwork` để chấm điểm 0–100."""
+    networks: List[WiFiNetwork] = []
+    for idx, rec in enumerate(pcap_aps, start=1):
+        auth_norm = normalize_auth(rec.get("authentication"))
+        enc_norm = normalize_encryption(rec.get("encryption"))
+        pmf_norm = normalize_pmf(rec.get("pmf_status"))
+        wps_norm = normalize_wps(rec.get("wps_status"))
+        rssi_dbm = int(rec.get("rssi_dbm", -75))
+        channel = int(rec.get("channel", 0))
+        networks.append(
+            WiFiNetwork(
+                ssid=str(rec.get("ssid") or "<Hidden SSID>"),
+                bssid=str(rec.get("bssid") or f"02:00:00:00:00:{idx:02x}").lower(),
+                authentication=auth_norm,
+                encryption=enc_norm,
+                signal_percent=dbm_to_signal_percent(rssi_dbm),
+                rssi_dbm=rssi_dbm,
+                radio_type="802.11 Beacon",
+                band=infer_band_from_channel(channel),
+                channel=channel,
+                pmf_status=pmf_norm,
+                wps_status=wps_norm,
+                source=source,
+                wps_advertised=(wps_norm == "Enabled"),
+            )
+        )
+    return networks
+
+
+def scan_wifi_from_mac_sniffer() -> Tuple[List[WiFiNetwork], Optional[str], Optional[str]]:
+    """Đọc tệp `.pcap` mới nhất từ macOS Wireless Diagnostics Sniffer và bóc tách đầy đủ SSID/BSSID/RSN/PMF/WPS."""
+    from core.pcap_extractor import find_latest_macos_sniffer_capture, inspect_pcap_access_points
+
+    try:
+        pcap_path = find_latest_macos_sniffer_capture()
+    except FileNotFoundError as exc:
+        return [], str(exc), None
+
+    try:
+        pcap_aps = inspect_pcap_access_points(pcap_path)
+    except Exception as exc:
+        return [], f"Không đọc được khung Beacon từ tệp {pcap_path.name}: {exc}", None
+
+    if not pcap_aps:
+        return (
+            [],
+            f"Tệp {pcap_path.name} không chứa khung 802.11 Beacon/Probe Response nào. "
+            "Hãy bắt sóng bằng Wireless Diagnostics -> Window -> Sniffer trong 15–20 giây.",
+            None,
+        )
+
+    networks = networks_from_pcap_aps(pcap_aps, source="pcap_beacon")
+    return networks, None, None

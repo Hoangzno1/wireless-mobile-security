@@ -7,6 +7,7 @@ hoặc chạy độc lập để kiểm thử: `streamlit run ui/tab_live_scanne
 from __future__ import annotations
 
 import sys
+import platform
 import sqlite3
 from math import ceil
 from time import monotonic
@@ -30,6 +31,7 @@ from core.wifi_scanner import (
     get_simulated_scenarios,
     load_simulated_networks,
     scan_wifi_windows_with_status,
+    scan_wifi_macos_with_status,
 )
 
 SESSION_RESULT_KEY = "wifi_scan_result"
@@ -244,22 +246,35 @@ def _render_ap_detail_inspector(scored_networks: List[Dict[str, Any]]) -> None:
             st.markdown("- Duy trì cấu hình hiện tại và định kỳ cập nhật firmware cho Access Point.")
 
 
+def _scan_platform():
+    return platform.system()
+
+
 def render_live_scanner_tab() -> None:
     """Hàm chính dựng giao diện Tab 1 (Live WiFi Security Scanner)."""
     st.header("📡 Quét WiFi & Đánh giá An toàn IEEE 802.11")
     st.caption(
-        "Quét WiFi trên Windows bằng Native WiFi API và netsh "
-        "hoặc chạy kịch bản mô phỏng để chấm điểm bảo mật (0–100, A–F) và phát hiện Evil Twin."
+        "Quét các mạng Wi-Fi xung quanh, chấm điểm cấu hình và kiểm tra dấu hiệu Evil Twin."
     )
 
     mode_col, scenario_col, action_col = st.columns([2, 3, 1.5])
     with mode_col:
-        scan_mode = st.radio(
-            "Chế độ quét",
-            options=["Kịch bản mô phỏng (Demo)", "Quét trực tiếp (Windows)"],
-            horizontal=False,
-            key="live_scanner_mode",
-        )
+        os_name = _scan_platform()
+        native_mode = {"Darwin": "Quét trực tiếp (macOS)",
+                       "Windows": "Quét trực tiếp (Windows)"}.get(os_name)
+        options = ["Chạy demo", "Chạy thực tế"]
+        if st.session_state.get("live_scanner_mode") not in options:
+            old = st.session_state.get("live_scanner_mode")
+            st.session_state["live_scanner_mode"] = "Chạy demo" if old == "Kịch bản mô phỏng (Demo)" else "Chạy thực tế"
+        with st.expander("Tùy chọn nâng cao", expanded=False):
+            selected_mode = st.radio("Chế độ chạy", options, index=1, key="live_scanner_mode")
+            st.caption("Chạy thực tế tự nhận hệ điều hành của máy chạy ứng dụng. Demo dùng dữ liệu mô phỏng.")
+        scan_mode = "Kịch bản mô phỏng (Demo)" if selected_mode == "Chạy demo" else native_mode
+        if scan_mode is None:
+            st.error(f"Chưa hỗ trợ quét trực tiếp trên {os_name}. Bạn có thể chọn Chạy demo.")
+            return
+        st.caption("Nguồn: " + (f"Wi-Fi trực tiếp · {'macOS' if os_name == 'Darwin' else os_name}"
+                               if selected_mode == "Chạy thực tế" else "Dữ liệu mô phỏng"))
 
     scenario_key = "mixed_campus"
     with scenario_col:
@@ -272,38 +287,38 @@ def render_live_scanner_tab() -> None:
                 key="live_scanner_scenario",
             )
             st.caption(SIMULATED_SCENARIOS[scenario_key]["description"])
-        else:
-            st.info(
-                "Native WiFi API đọc PMF và WPS mà từng AP quảng bá. "
-                "Lưu ý: Trên Windows 11 cần bật quyền Location để đọc danh sách BSSID."
-            )
+        elif scan_mode == "Quét trực tiếp (Windows)":
+            st.caption("Windows cần quyền Location để đọc danh sách mạng.")
+        elif scan_mode == "Quét trực tiếp (macOS)":
+            st.caption("macOS có thể ẩn tên mạng và BSSID; PMF/WPS cần bản bắt gói để xác minh.")
 
     with action_col:
         st.write("")
         st.write("")
-        btn_label = (
-            "🔍 Quét WiFi ngay"
-            if scan_mode == "Quét trực tiếp (Windows)"
-            else "▶️ Chạy mô phỏng"
-        )
+        btn_label = ("▶️ Chạy demo" if scan_mode == "Kịch bản mô phỏng (Demo)"
+                     else "🔍 Quét Wi-Fi")
         run_clicked = st.button(btn_label, type="primary", width="stretch")
 
-    live = scan_mode == "Quét trực tiếp (Windows)"
-    auto = live and st.checkbox(
-        "Tự động quét mỗi 60 giây", value=False, key="wifi_auto_scan",
-        help="Lần đầu sau 60 giây. Mỗi lần quét xong, kể cả quét thủ công, bộ đếm bắt đầu lại từ 60 giây.",
-    )
-    source = "live_netsh" if live else f"simulation:{scenario_key}"
-    save_history = st.checkbox(
-        "Lưu lịch sử quét kèm tên WiFi (SSID) trên máy chạy ứng dụng", value=False,
-        key="save_history_with_ssid",
-        help="Tên WiFi hiển thị cho người dùng chung máy chủ. Giữ tối đa 100 lần quét, chỉ lưu mã băm BSSID. "
-             "Bỏ chọn để dừng ghi. Dữ liệu đã lưu vẫn còn trên máy.",
-    )
-    st.caption("Tab 2 so sánh tối đa 60 lần quét trước. Khi tắt lưu, dữ liệu hành vi chỉ giữ "
-               "trong phiên hiện tại. Bật lưu để dùng lịch sử SQLite qua các lần mở ứng dụng.")
-    previous = st.session_state.get(SESSION_RESULT_KEY)
-    if previous and previous.get("scan_mode") != source:
+    live = scan_mode != "Kịch bản mô phỏng (Demo)"
+    with st.expander("Quét tự động và lịch sử", expanded=False):
+        auto = scan_mode.startswith("Quét trực tiếp") and st.checkbox(
+            "Tự động quét mỗi 60 giây", value=False, key="wifi_auto_scan",
+            help="Lần đầu sau 60 giây. Mỗi lần quét xong, kể cả quét thủ công, bộ đếm bắt đầu lại từ 60 giây.",
+        )
+        save_history = st.checkbox(
+            "Lưu lịch sử quét kèm tên WiFi (SSID) trên máy chạy ứng dụng", value=False,
+            key="save_history_with_ssid",
+            help="Tên WiFi hiển thị cho người dùng chung máy chủ. Giữ tối đa 100 lần quét, chỉ lưu mã băm BSSID. "
+                 "Bỏ chọn để dừng ghi. Dữ liệu đã lưu vẫn còn trên máy.",
+        )
+        st.caption("Tab 2 so sánh tối đa 60 lần quét trước. Khi tắt lưu, dữ liệu hành vi chỉ giữ "
+                   "trong phiên hiện tại. Bật lưu để dùng lịch sử SQLite qua các lần mở ứng dụng.")
+    backends = {"Quét trực tiếp (Windows)": ("live_netsh", scan_wifi_windows_with_status),
+                "Quét trực tiếp (macOS)": ("live_macos", scan_wifi_macos_with_status)}
+    source = backends[scan_mode][0] if live else f"simulation:{scenario_key}"
+    selected_before = st.session_state.get("wifi_selected_scan_source", source)
+    st.session_state["wifi_selected_scan_source"] = source
+    if selected_before != source:
         st.session_state.pop(SESSION_RESULT_KEY, None)
     due = _auto_refresh_due(auto)
     if due or run_clicked:
@@ -314,7 +329,7 @@ def render_live_scanner_tab() -> None:
             with st.spinner("Đang thu thập và đánh giá dữ liệu WiFi…"):
                 warning = None
                 if live:
-                    networks, error, warning = scan_wifi_windows_with_status()
+                    networks, error, warning = backends[scan_mode][1]()
                     if error:
                         if warning:
                             st.warning(warning)
@@ -324,7 +339,10 @@ def render_live_scanner_tab() -> None:
                     networks = load_simulated_networks(scenario_key)
                 _store_result_in_session(evaluate_networks(networks), scan_mode=source)
                 if live:
-                    st.session_state[SESSION_RESULT_KEY]["refresh_warning"] = warning
+                    snapshot = st.session_state[SESSION_RESULT_KEY]
+                    snapshot["scan_status"] = "unconfirmed" if source == "live_netsh" and warning else "confirmed"
+                    snapshot["refresh_warning"] = warning if source == "live_netsh" else None
+                    snapshot["privacy_warning"] = warning if source == "live_macos" else None
 
                 if save_history:
                     snapshot = st.session_state[SESSION_RESULT_KEY]
@@ -355,6 +373,15 @@ def render_live_scanner_tab() -> None:
     summary = result["summary"]
     st.divider()
     st.caption(f"Đọc danh sách lúc: `{result['scanned_at']}` | Nguồn dữ liệu: `{result['scan_mode']}`")
+    if result.get("capture_source"):
+        st.text(f"Bản ghi AP: {result['capture_source']}")
+    if result.get("privacy_warning"):
+        st.warning(result["privacy_warning"])
+    if st.button("Xóa kết quả AP hiện tại", key="clear_ap_result"):
+        st.session_state.pop(SESSION_RESULT_KEY, None)
+        st.rerun()
+    if result["scan_mode"] != "live_netsh" and result.get("refresh_warning"):
+        st.warning(result["refresh_warning"])
     if result["scan_mode"] == "live_netsh":
         if result.get("refresh_warning"):
             st.warning(result["refresh_warning"])

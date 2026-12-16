@@ -36,13 +36,15 @@ def read_traffic(name: str, raw: bytes) -> tuple[pd.DataFrame, str]:
         mode = str(frame.attrs.get("capture_mode", "802.11_monitor"))
         try:
             aps = inspect_pcap_access_points(raw)
-        except Exception:
+        except Exception as exc:
             aps = []
+            frame.attrs["ap_inspection_error"] = f"Không giải mã được cấu hình AP: {exc}"
     else:
         raise ValueError("Định dạng tệp không được hỗ trợ.")
     validated = validate_traffic_csv_dataframe(frame)
     validated.attrs["capture_mode"] = mode
     validated.attrs["pcap_aps"] = aps
+    validated.attrs["ap_inspection_error"] = frame.attrs.get("ap_inspection_error")
     return validated, mode
 
 
@@ -104,16 +106,18 @@ def _explain(frame, output, result, fingerprint):
     table = pd.DataFrame(info["features"]).drop(columns="key")
     table.columns = ["Đặc trưng", "Giá trị", "Trung bình huấn luyện", "Đóng góp"]
     st.bar_chart(table, x="Đặc trưng", y="Đóng góp", horizontal=True, sort=False, height=310)
+    scale = "xác suất" if info.get("output_scale") == "probability" else "log-odds"
     st.caption(
         "Thanh dương đẩy dự đoán về bất thường, thanh âm về bình thường (tính theo giá trị SHAP của mô hình). "
         f"Điểm nền {info['base']:.3f} cộng các đóng góp bằng {info['score']:.3f} "
-        "trên thang log-odds. Đây là ảnh hưởng trong mô hình, không chứng minh nguyên nhân."
+        f"trên thang {scale}. Đây là ảnh hưởng trong mô hình, không chứng minh nguyên nhân."
     )
     with st.expander("Xem giá trị và đóng góp của 9 đặc trưng"):
         st.dataframe(table, hide_index=True, width="stretch")
     if result.get("capture_mode") != "ethernet_managed":
         st.info(advise(info))
-        if st.checkbox("Thử phân loại theo nhóm kịch bản tham chiếu", key="scenario_preview"):
+        from core.runtime import experiments_enabled
+        if experiments_enabled() and st.checkbox("Thử phân loại theo nhóm kịch bản tham chiếu", key="scenario_preview"):
             try:
                 model = scenario_model()
                 label = scenario_predictions(frame.iloc[[index]], model)[0]
@@ -155,13 +159,34 @@ def render_traffic_analyzer_tab() -> None:
         state["traffic_source"] = uploaded.name
     frame, mode = state["traffic_input"]
     if mode == "ethernet_managed":
-        st.warning("Tệp Ethernet thiếu đặc trưng vô tuyến 802.11. Dự đoán chỉ để tham khảo.")
+        st.error("Bản bắt gói Ethernet thiếu các đặc trưng vô tuyến 802.11. "
+                 "Hãy dùng monitor mode; không dùng mô hình Wi-Fi để kết luận từ dữ liệu này.")
+        state.pop("traffic_result", None)
+        return
     st.success(f"{mode} · {len(frame):,} cửa sổ · {frame.session_id.nunique():,} phiên")
 
     pcap_aps = frame.attrs.get("pcap_aps", [])
+    if frame.attrs.get("ap_inspection_error"):
+        st.warning(frame.attrs["ap_inspection_error"])
     if pcap_aps:
         with st.expander(f"Cấu hình bảo mật tầng 2 (RSN / 802.11w PMF / WPS) của {len(pcap_aps)} AP trong PCAP"):
             st.dataframe(pd.DataFrame(pcap_aps), width="stretch", hide_index=True)
+            if st.button("Chấm điểm AP và kiểm tra Evil Twin", key="pcap_score_aps"):
+                from core.wifi_scanner import networks_from_pcap_aps
+                from core.security_scorer import evaluate_networks
+                from ui.tab_live_scanner import _store_result_in_session
+
+                evaluation = evaluate_networks(networks_from_pcap_aps(pcap_aps))
+                _store_result_in_session(evaluation, scan_mode="pcap_beacon")
+                st.session_state["wifi_scan_result"]["capture_source"] = uploaded.name
+                st.session_state["wifi_scan_result"]["capture_fingerprint"] = key
+                st.success("Đã chuyển AP sang bộ chấm điểm. Tab 3 xem tư vấn; bảng bên dưới là điểm cấu hình.")
+                st.rerun()
+            scan = state.get("wifi_scan_result", {})
+            if scan.get("capture_fingerprint") == key and scan.get("scan_mode") == "pcap_beacon":
+                st.dataframe(pd.DataFrame(scan["scored_networks"]), width="stretch", hide_index=True)
+                for alert in scan["evil_twin_alerts"]:
+                    st.warning(alert["reason"])
 
     st.dataframe(frame.head(20), width="stretch", hide_index=True)
     with st.expander("Định dạng đầu vào"):
@@ -206,6 +231,8 @@ def render_traffic_analyzer_tab() -> None:
     m1.metric("Normal", normal_count)
     m2.metric("Anomalous", anomalous_count)
     m3.metric("Phiên bản mô hình", result.get("model_version", "unknown"))
+    from ui.traffic_summary import render_traffic_summary
+    render_traffic_summary(windows)
 
     if anomalous_count > 0 and "predicted_attack_type" in output.columns:
         atk_counts = (
@@ -228,8 +255,16 @@ def render_traffic_analyzer_tab() -> None:
     try:
         from ai_engine.predictor import compute_shap_importance
 
-        shap_summary = compute_shap_importance(frame[FEATURE_COLUMNS].copy())
+        if "shap_summary" not in result:
+            sample = frame[FEATURE_COLUMNS]
+            if len(sample) > 500:
+                sample = sample.sample(n=500, random_state=42)
+            result["shap_summary"] = compute_shap_importance(sample.copy())
+            result["shap_summary_windows"] = len(sample)
+        shap_summary = result["shap_summary"]
         with st.expander("Mức độ đóng góp đặc trưng toàn phiên theo SHAP — mean(|SHAP|)"):
+            st.caption(f"Tính trên {result['shap_summary_windows']}/{len(frame)} cửa sổ; "
+                       "lấy mẫu cố định nếu tệp có hơn 500 cửa sổ.")
             st.dataframe(shap_summary, width="stretch", hide_index=True)
-    except Exception:
-        pass
+    except Exception as exc:
+        st.info(f"Chưa tính được SHAP tổng hợp: {exc}")

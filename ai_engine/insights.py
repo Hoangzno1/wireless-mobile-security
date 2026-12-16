@@ -80,6 +80,7 @@ def explain_window(row, expected_version):
         base = float(clf.intercept_[0])
         score = float(pipe.decision_function(values)[0])
         probability = float(pipe.predict_proba(values)[0, 1])
+        output_scale = "log_odds"
     elif hasattr(clf, "estimators_") or hasattr(clf, "tree_"):
         # Giải thích chính xác mô hình cây (Random Forest / Decision Tree) bằng SHAP TreeExplainer
         explainer = _get_tree_explainer(clf)
@@ -89,27 +90,11 @@ def explain_window(row, expected_version):
         )
         raw_prob = float(pipe.predict_proba(values)[0, 1])
 
-        eps = 1e-7
-        p = float(np.clip(raw_prob, eps, 1.0 - eps))
-        p0 = float(np.clip(base_prob_raw, eps, 1.0 - eps))
-        base = float(np.log(p0 / (1.0 - p0)))
-        score = float(np.log(p / (1.0 - p)))
-        probability = p
-
-        # Chiếu bảo toàn dấu, tỷ lệ Shapley và tính cộng tính chính xác sang thang log-odds:
-        # base + sum(contributions) == score và sigmoid(score) == probability
-        sum_phi = float(np.sum(phi_prob))
-        if abs(sum_phi) > 1e-12:
-            # Nếu p hoặc p0 chạm biên clip eps, co nhẹ vector phi_prob để tổng xác suất khớp (p - p0)
-            phi_adj = phi_prob * ((p - p0) / sum_phi)
-        else:
-            phi_adj = phi_prob
-
-        if abs(p - p0) > 1e-12:
-            secant_slope = (score - base) / (p - p0)
-        else:
-            secant_slope = 1.0 / (p0 * (1.0 - p0))
-        contributions = phi_adj * secant_slope
+        base = base_prob_raw
+        score = raw_prob
+        probability = raw_prob
+        contributions = phi_prob
+        output_scale = "probability"
     else:
         raise ValueError("Phiên bản này chỉ hỗ trợ giải thích mô hình cây (SHAP) hoặc hồi quy logistic nhị phân.")
 
@@ -130,12 +115,13 @@ def explain_window(row, expected_version):
         "base": base,
         "score": score,
         "probability": probability,
+        "output_scale": output_scale,
     }
 
 
 def advise(explanation):
     top = next((f for f in explanation["features"] if f["effect"] > 0), None)
-    if top is None or explanation["score"] <= 0:
+    if top is None or explanation["probability"] < 0.5:
         return "Mô hình nghiêng về bình thường. Vẫn cần đối chiếu nhật ký khi có dấu hiệu bất thường."
     return (
         f"{top['name']} góp phần nhiều nhất theo hướng bất thường. "

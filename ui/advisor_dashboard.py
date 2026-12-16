@@ -8,7 +8,6 @@ import streamlit as st
 from ai_engine.advisor_report import build_rows, clean, clock, timeline
 from ai_engine.behavior import readiness, update_history
 from ai_engine.ap_model import analyze_scan
-from ui.advisor_pdf import pdf_report
 
 
 def _distribution(col, title, data, palette):
@@ -45,7 +44,8 @@ def render_dashboard():
     origin = behavior.get("origin", "Chưa có lịch sử")
     rows = build_rows(aps, predictions, behavior.get("results", []))
     stamp = clock(scan)
-    stale = bool(scan.get("refresh_warning"))
+    from core.scan_history import is_stale
+    stale = is_stale(scan)
     series = behavior.get("series", [])
     valid = sum(snapshot is not None for _, snapshot in series)
     if stale:
@@ -58,13 +58,13 @@ def render_dashboard():
     a,b,c = st.columns(3)
     a.metric("Điểm trung bình", f"{mean(scores):.1f}/100" if scores else "—")
     b.metric("AP cần ưu tiên", len(priority))
-    c.metric("AI chưa đủ dữ liệu để phân loại", counts["Chưa đủ dữ liệu"])
-    st.caption(f"Điểm tính trên {len(scores)} AP có điểm. Ưu tiên nếu hạng D/F, AI đánh giá cao "
+    c.metric("AP chưa đủ dữ liệu đánh giá", counts["Chưa đủ dữ liệu"])
+    st.caption(f"Điểm tính trên {len(scores)} AP có điểm. Ưu tiên nếu hạng D/F, rủi ro cấu hình cao "
                "hoặc phát hiện mạng mở hay cơ chế bảo mật cũ. Mỗi AP chỉ tính một lần.")
     left, right = st.columns(2)
     colors = {"Cao": "#ef6262", "Trung bình": "#e5a336", "Thấp": "#27ae87",
               "Chưa đủ dữ liệu": "#969dad"}
-    _distribution(left, "Rủi ro cấu hình theo AI", {k: counts[k] for k in colors}, colors)
+    _distribution(left, "Rủi ro cấu hình quan sát", {k: counts[k] for k in colors}, colors)
     _distribution(right, "Phương thức xác thực", dict(Counter(r["fields"][0] for r in rows).most_common()), {})
     trend = behavior.get("trend", {})
     if len(trend) > 1:
@@ -74,9 +74,9 @@ def render_dashboard():
     st.subheader("Tư vấn theo điểm truy cập")
     ordered = sorted(rows, key=lambda r: r["issues"][0][0] != "Cao")
     st.dataframe(pd.DataFrame([{"Mã":r["ref"], "SSID":r["name"], "Hạng":r["grade"],
-                               "AI cấu hình":r["risk"], "Ưu tiên":r["issues"][0][0],
+                               "Rủi ro cấu hình":r["risk"], "Ưu tiên":r["issues"][0][0],
                                "Nhận xét":r["issues"][0][1]} for r in ordered]),
-                 hide_index=True, use_container_width=True)
+                 hide_index=True, width="stretch")
     options = {f"{r['name']} · {r['mac'] or r['ref']} · {r['ref']}":r for r in ordered}
     r = options[st.selectbox("Chọn SSID và bộ phát", list(options), key="advisor_ap_pick")]
     st.table(pd.DataFrame([dict(zip(("Xác thực","Mã hóa","PMF","WPS"), r["fields"]))]))
@@ -104,20 +104,8 @@ def render_dashboard():
     else:
         events = timeline(series, r["key"])
         st.dataframe(pd.DataFrame(events[::-1], columns=["Thời điểm","Sự kiện","Đánh giá"]),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, width="stretch")
         if valid == 1:
             st.caption("Quét lại ở Tab 1 để bắt đầu so sánh với mốc đầu tiên.")
-    st.subheader("Báo cáo chi tiết Wi-Fi")
-    private = st.checkbox("Ẩn SSID và BSSID trong PDF chi tiết", value=True, key="advisor_private_pdf")
-    if st.button("Tạo PDF chi tiết cho tất cả AP", key="advisor_prepare_pdf"):
-        try:
-            document = pdf_report(rows, series, stamp, private, origin=origin, stale=stale)
-        except ImportError:
-            st.error("Cần cài ReportLab trong môi trường ứng dụng. Chạy python -m pip install -r requirements.txt")
-        except OSError:
-            st.error("Không đọc được phông chữ cho PDF. Kiểm tra Arial hoặc DejaVu Sans.")
-        else:
-            st.download_button("Tải PDF chi tiết Wi-Fi", document, "wifi-advisor.pdf",
-                               mime="application/pdf", key="advisor_pdf_download")
     st.divider()
     st.subheader("Tổng hợp quét và báo cáo lưu lượng")

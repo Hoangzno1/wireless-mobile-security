@@ -116,7 +116,12 @@ def detect_evil_twins(networks: List[WiFiNetwork]) -> List[EvilTwinAlert]:
     grouped: Dict[str, List[WiFiNetwork]] = defaultdict(list)
     for net in networks:
         ssid_clean = (net.ssid or "").strip()
-        if not ssid_clean or ssid_clean == "<Hidden SSID>":
+        if (
+            not ssid_clean
+            or ssid_clean == "<Hidden SSID>"
+            or ssid_clean.startswith("<SSID ẩn bởi macOS")
+            or (net.source == "live_macos" and net.bssid.startswith("02:ca:fe:00:"))
+        ):
             continue
         if net.bssid and min(_security_rank_tuple(net)) >= 0:
             grouped[ssid_clean].append(net)
@@ -210,6 +215,8 @@ def score_network(
     supplied = "simulated" if network.source == "simulation" else "observed"
     values = dict(authentication=auth_norm, encryption=enc_norm, pmf_status=pmf_norm, wps_status=wps_norm)
     evidence = {k: "unknown" if v == "Unknown" else supplied for k, v in values.items()}
+    if network.source == "live_macos" and enc_norm != "Unknown":
+        evidence["encryption"] = "inferred"
     if normalize_pmf(network.pmf_status) == "Unknown" and pmf_norm != "Unknown":
         evidence["pmf_status"] = "inferred"
     missing = [label for key, label in (("authentication", "xác thực"), ("encryption", "mã hóa"))

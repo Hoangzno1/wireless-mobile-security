@@ -159,6 +159,8 @@ def _format_row_shap_factors(shap_row: np.ndarray, is_anomalous: bool, top_k: in
 def predict_windows(
     features_df: pd.DataFrame,
     model_path: str | Path | None = None,
+    *,
+    include_shap: bool = True,
 ) -> pd.DataFrame:
     """Dự đoán `Normal` / `Anomalous`, nhóm tấn công chi tiết và giải thích SHAP cho từng cửa sổ 1s."""
     clean_features = validate_feature_dataframe(features_df)
@@ -193,11 +195,13 @@ def predict_windows(
             attack_types[int(pos)] = "Anomalous_Traffic"
 
     # Giải thích SHAP cho từng cửa sổ (với tập rất lớn > 2.500 dòng, tính SHAP chuẩn xác theo batch)
-    shap_mat = compute_shap_matrix(clean_features, model_path=model_path)
-    shap_reasons = [
-        _format_row_shap_factors(shap_mat[i], bool(pred_indices[i] == 1))
-        for i in range(len(clean_features))
-    ]
+    shap_reasons = [""] * len(clean_features)
+    if include_shap:
+        shap_mat = compute_shap_matrix(clean_features, model_path=model_path)
+        shap_reasons = [
+            _format_row_shap_factors(shap_mat[i], bool(pred_indices[i] == 1))
+            for i in range(len(clean_features))
+        ]
 
     return pd.DataFrame(
         {

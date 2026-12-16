@@ -84,7 +84,35 @@ def _leaf(vector, model):
 
 
 def analyze_scan(scan):
+    from core.runtime import experiments_enabled
+    mode = scan.get("scan_mode", "")
+    if (mode and not mode.startswith("simulation:")) or (not mode and not experiments_enabled()):
+        return {"version": "observed-config-rules-v1",
+                "results": [assess_observed_config(ap) for ap in scan["scored_networks"]]}
     from ai_engine.synthetic import expanded_model
     model = expanded_model()
     return {"version": model["version"],
             "results": [classify(ap, model) for ap in scan["scored_networks"]]}
+
+
+def assess_observed_config(ap):
+    """Assess observed configuration using explicit rules, not synthetic ML."""
+    from config.security_rules import AUTH_STRENGTH_RANK, ENCRYPTION_STRENGTH_RANK
+    values, _ = inputs(ap)
+    auth, cipher, pmf, wps = values
+    coverage = sum(value != "Unknown" for value in values)
+    a, c = AUTH_STRENGTH_RANK.get(auth), ENCRYPTION_STRENGTH_RANK.get(cipher)
+    missing = [name for name, value in zip(NAMES, values) if value == "Unknown"]
+    if (a is not None and 0 <= a < 3) or cipher in {"None", "WEP", "TKIP", "TKIP/CCMP"}:
+        risk, reason = "Cao", "Quan sát mạng mở hoặc cơ chế xác thực/mã hóa cũ."
+    elif a is None or a < 0 or c is None or c < 0:
+        risk, reason = UNKNOWN, "Chưa xác minh xác thực hoặc mã hóa."
+    elif wps == "Enabled" or pmf == "Disabled":
+        risk, reason = "Trung bình", "Quan sát WPS bật hoặc PMF tắt; cần rà soát cấu hình."
+    elif missing:
+        risk, reason = UNKNOWN, "Chưa đủ dữ liệu để kết luận cấu hình ít rủi ro."
+    else:
+        risk, reason = "Thấp", "Chưa thấy cơ chế bảo mật cũ, WPS bật hoặc PMF tắt trong dữ liệu đã quan sát."
+    if missing:
+        reason += " Chưa xác minh " + ", ".join(missing) + "."
+    return dict(risk=risk, coverage=coverage, reason=reason, method="observed_rules")

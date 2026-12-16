@@ -23,6 +23,9 @@ tabs = st.tabs([
 with tabs[0]:
     render_live_scanner_tab()
 with tabs[1]:
+    from ui.live_monitor import render_live_monitor
+    render_live_monitor()
+    st.divider()
     render_ap_analysis()
     st.divider()
     render_traffic_analyzer_tab()

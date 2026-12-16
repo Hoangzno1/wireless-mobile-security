@@ -1,0 +1,226 @@
+{
+  "candidate_version": "extra_trees-krack-candidate-v2",
+  "deployed": false,
+  "decision": "Not promoted: missed the author-documented independent KRACK event.",
+  "baseline": {
+    "precision_anomalous": 0.9878,
+    "recall_anomalous": 0.7555,
+    "macro_f1": 0.8668,
+    "false_alarm_rate": 0.0102,
+    "confusion_matrix": [
+      [
+        584,
+        6
+      ],
+      [
+        157,
+        485
+      ]
+    ],
+    "per_attack_recall": {
+      "Deauth_Disassoc": 0.9072164948453608,
+      "Evil_Twin_RogueAP": 0.7729083665338645,
+      "KRACK_EAPOL": 0.26666666666666666,
+      "ARP_Injection_MITM": 0.8504672897196262
+    }
+  },
+  "candidate": {
+    "precision_anomalous": 0.9785,
+    "recall_anomalous": 0.8505,
+    "macro_f1": 0.9123,
+    "false_alarm_rate": 0.0203,
+    "confusion_matrix": [
+      [
+        578,
+        12
+      ],
+      [
+        96,
+        546
+      ]
+    ],
+    "per_attack_recall": {
+      "Deauth_Disassoc": 0.9948453608247423,
+      "Evil_Twin_RogueAP": 0.8924302788844621,
+      "KRACK_EAPOL": 0.4111111111111111,
+      "ARP_Injection_MITM": 0.8598130841121495
+    }
+  },
+  "selected_configuration": {
+    "kind": "extra_trees",
+    "krack_weight": 4,
+    "min_samples_leaf": 1,
+    "eligible": true,
+    "objective": 0.7765561728395062,
+    "threshold": 0.46,
+    "oof": {
+      "precision_anomalous": 0.9168,
+      "recall_anomalous": 0.7242,
+      "macro_f1": 0.8741,
+      "false_alarm_rate": 0.0244,
+      "confusion_matrix": [
+        [
+          3243,
+          81
+        ],
+        [
+          340,
+          893
+        ]
+      ],
+      "per_attack_recall": {
+        "Deauth_Disassoc": 0.984251968503937,
+        "Evil_Twin_RogueAP": 0.6755725190839694,
+        "KRACK_EAPOL": 0.6790123456790124,
+        "ARP_Injection_MITM": 0.44129554655870445
+      }
+    }
+  },
+  "selection": "Purged 5-fold session-group OOF on train only; FAR<=2.5%, Precision>=90%; maximize .5 MacroF1 + .5 KRACK recall",
+  "training_dataset_sha256": "cdaf0a3232984ad5f53c88ce7b74dfaf674b386a70f97d96e24ddd1b2614fb57",
+  "baseline_sha256": "c35f3872fa4b031e3147044dfd67226b719247f6a10f47dd7e2debd77d09752b",
+  "candidate_sha256": "20de5c3e4f075c19dee03f958d88224090277b6c48221f9a09eebaf65ff1cff5",
+  "external": {
+    "candidate_sha256": "20de5c3e4f075c19dee03f958d88224090277b6c48221f9a09eebaf65ff1cff5",
+    "selection_or_fit_on_external": false,
+    "provenance": "Pinned author KRACK example plus Wireshark protocol fixtures",
+    "caveats": [
+      "Only one independent positive trace; not a generalization guarantee.",
+      "Negative references have contextual, not certified, benign labels.",
+      "Attack-positive windows follow author packet annotations, not model predictions.",
+      "No external capture is added to training."
+    ],
+    "sources": [
+      {
+        "source_id": "krack_tptk",
+        "url": "https://raw.githubusercontent.com/vanhoefm/krackattacks-scripts/2dc8012adc18ee1c567b428e095837d0bc0793fd/krackattack/example-captures/example-tptk-attack.pcapng",
+        "sha256": "fd85587e217d4e7d545d33a8bf081472c059f67cde3d090f1d3453d080f3e6b4",
+        "windows": 6,
+        "positive_windows": 1,
+        "feature_overlap_windows": 0,
+        "models": {
+          "baseline": {
+            "precision_anomalous": 0.0,
+            "recall_anomalous": 0.0,
+            "macro_f1": 0.4545,
+            "false_alarm_rate": 0.0,
+            "confusion_matrix": [
+              [
+                5,
+                0
+              ],
+              [
+                1,
+                0
+              ]
+            ]
+          },
+          "candidate": {
+            "precision_anomalous": 0.0,
+            "recall_anomalous": 0.0,
+            "macro_f1": 0.4545,
+            "false_alarm_rate": 0.0,
+            "confusion_matrix": [
+              [
+                5,
+                0
+              ],
+              [
+                1,
+                0
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "source_id": "wpa2_mfp_reference",
+        "url": "https://raw.githubusercontent.com/wireshark/wireshark/a9677c9ed31f46f7a77eb83ae6eedfc364663d2f/test/captures/wpa2-psk-mfp.pcapng.gz",
+        "sha256": "4720780611a41f8fc95494476f90a4364f5708d2918a1685f5b838c7874dfe3f",
+        "windows": 5,
+        "positive_windows": 0,
+        "feature_overlap_windows": 3,
+        "models": {
+          "baseline": {
+            "precision_anomalous": null,
+            "recall_anomalous": null,
+            "macro_f1": null,
+            "false_alarm_rate": 0.0,
+            "confusion_matrix": [
+              [
+                5,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "candidate": {
+            "precision_anomalous": null,
+            "recall_anomalous": null,
+            "macro_f1": null,
+            "false_alarm_rate": 0.0,
+            "confusion_matrix": [
+              [
+                5,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "source_id": "wpa2_ft_reference",
+        "url": "https://raw.githubusercontent.com/wireshark/wireshark/a9677c9ed31f46f7a77eb83ae6eedfc364663d2f/test/captures/wpa2-ft-psk.pcapng.gz",
+        "sha256": "8b33b3f6cddd5ab2c9b3ece02ffe55aadd0308f9b336a108e620064eb531ce52",
+        "windows": 6,
+        "positive_windows": 0,
+        "feature_overlap_windows": 2,
+        "models": {
+          "baseline": {
+            "precision_anomalous": null,
+            "recall_anomalous": null,
+            "macro_f1": null,
+            "false_alarm_rate": 0.0,
+            "confusion_matrix": [
+              [
+                6,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          },
+          "candidate": {
+            "precision_anomalous": null,
+            "recall_anomalous": null,
+            "macro_f1": null,
+            "false_alarm_rate": 0.0,
+            "confusion_matrix": [
+              [
+                6,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "caveats": [
+    "Old holdout already inspected; regression evaluation, not new independent validation.",
+    "Attack type classifier is inherited unchanged; main binary detector is retrained."
+  ]
+}

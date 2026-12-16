@@ -1,42 +1,30 @@
-"""Render a printable A4 summary without a browser or external font service."""
+"""Unicode ReportLab summary with escaped input."""
 from io import BytesIO
 from threading import Lock
-from textwrap import wrap
-
+from xml.sax.saxutils import escape
 _render_lock = Lock()
 
 
 def render_pdf(report: str) -> bytes:
-    from matplotlib.backends.backend_pdf import PdfPages
-    from matplotlib.figure import Figure
-    from matplotlib import rc_context
-
-    output = BytesIO()
-    with _render_lock, rc_context({"pdf.fonttype": 42}), PdfPages(output) as pdf:
-        page = None
-        y = 0
-        number = 0
+    from matplotlib import font_manager
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+    with _render_lock:
+        for name, weight in (("SummaryText", "normal"), ("SummaryBold", "bold")):
+            if name not in pdfmetrics.getRegisteredFontNames():
+                path = font_manager.findfont(font_manager.FontProperties(family="DejaVu Sans", weight=weight))
+                pdfmetrics.registerFont(TTFont(name, path))
+        output = BytesIO()
+        story = []
         for line in report.splitlines():
-            if not line:
-                y -= 5
+            if not line.strip():
+                story.append(Spacer(1, 6))
                 continue
             heading = line.startswith("#")
-            size = 17 if line.startswith("# ") else 12 if heading else 10
-            parts = wrap(line.lstrip("# ").replace("**", ""), width=760 // size)
-            for idx, part in enumerate(parts):
-                if y < (88 if heading and not idx else 55):
-                    if page is not None:
-                        pdf.savefig(page)
-                        page.clear()
-                    number += 1
-                    page = Figure(figsize=(595 / 72, 842 / 72))
-                    page.text(.075, .95, "WIFI SECURITY ANALYZER", fontsize=9, color="#06786f")
-                    page.text(.925, .04, f"Trang {number}", ha="right", fontsize=9)
-                    y = 770
-                page.text(.075, y / 842, part, fontsize=size, parse_math=False,
-                          family="DejaVu Sans", weight="bold" if heading else "normal",
-                          color="#075e59" if heading else "#172e45")
-                y -= size + 5
-        if page is not None:
-            pdf.savefig(page)
-    return output.getvalue()
+            style = ParagraphStyle("summary", fontName="SummaryBold" if heading else "SummaryText",
+                                   fontSize=14 if heading else 10, leading=19 if heading else 14, spaceAfter=6)
+            story.append(Paragraph(escape(line.lstrip("# ").replace("**", "")), style))
+        SimpleDocTemplate(output, title="Wi-Fi Security Report").build(story)
+        return output.getvalue()

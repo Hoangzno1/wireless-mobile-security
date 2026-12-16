@@ -53,7 +53,12 @@ class ReviewTests(unittest.TestCase):
         for i in range(len(self.demo)):
             info = explain_window(self.demo.iloc[[i]], bundle["model_version"])
             self.assertAlmostEqual(info["base"] + sum(v["effect"] for v in info["features"]), info["score"])
-            self.assertAlmostEqual(1 / (1 + np.exp(-info["score"])), info["probability"])
+            self.assertEqual(info["output_scale"], "probability")
+            self.assertAlmostEqual(info["score"], info["probability"])
+            from ai_engine.predictor import compute_shap_matrix
+            actual_shap = compute_shap_matrix(self.demo.iloc[[i]][FEATURE_COLUMNS])[0]
+            effects = {v["key"]: v["effect"] for v in info["features"]}
+            np.testing.assert_allclose([effects[k] for k in FEATURE_COLUMNS], actual_shap)
             self.assertAlmostEqual(info["probability"], pred.iloc[i].anomalous_probability, delta=0.000051)
 
     def test_audit_and_experimental_predictions(self):

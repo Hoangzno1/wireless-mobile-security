@@ -12,6 +12,9 @@ from ai_engine.public_profiles import SOURCES, frequencies, profiles
 
 
 def _reference(ap):
+    from core.runtime import experiments_enabled
+    if not experiments_enabled():
+        return
     with st.expander("Đối chiếu với dữ liệu WiFi công khai"):
         try:
             rows = frequencies(ap)
@@ -121,23 +124,37 @@ def render_ap_analysis():
     st.header("Phân tích cấu hình từng AP")
     scan = st.session_state.get("wifi_scan_result")
     if not scan:
-        st.info("Chạy quét WiFi hoặc mô phỏng ở Tab 1. Kết quả AI sẽ tự hiện tại đây, không cần tải tệp.")
+        st.info("Quét Wi-Fi ở Tab 1 hoặc bật giám sát trực tiếp để phân tích dữ liệu thật.")
         return
     aps = scan["scored_networks"]
     mode = scan["scan_mode"]
-    source = "Windows" if mode == "live_netsh" else "Mô phỏng · " + mode.removeprefix("simulation:")
+    if mode == "live_netsh":
+        source = "Windows"
+    elif mode == "live_macos":
+        source = "macOS system_profiler"
+    elif mode == "live_monitor":
+        source = "Giám sát khung 802.11 trực tiếp"
+    elif mode.startswith("pcap_beacon"):
+        source = "Khung Beacon 802.11 (PCAP)"
+    else:
+        source = "Mô phỏng · " + mode.removeprefix("simulation:")
     st.caption(f"{source} · {scan['scanned_at']} · {len(aps)} AP từ Tab 1")
     if scan.get("refresh_warning"):
         st.warning("Windows chưa xác nhận lần quét mới. Danh sách AP có thể đã cũ.")
+    if scan.get("privacy_warning"):
+        st.warning(scan["privacy_warning"])
+    if scan.get("capture_source"):
+        st.text(f"Bản ghi AP: {scan['capture_source']}")
     if not aps:
         st.info("Lần quét này không có AP để phân tích.")
         return
     try:
-        if "ap_analysis" not in scan:
+        if ("ap_analysis" not in scan or (not mode.startswith("simulation:")
+                and scan["ap_analysis"].get("version") != "observed-config-rules-v1")):
             scan["ap_analysis"] = analyze_scan(scan)
         analysis = scan["ap_analysis"]
     except (OSError, ValueError, KeyError, TypeError):
-        st.error("Không đọc được mô hình AP. Chạy node ml_pipeline/generate_synthetic.mjs rồi khởi động lại ứng dụng.")
+        st.error("Không đánh giá được cấu hình AP. Kiểm tra dữ liệu quan sát và bộ luật.")
         return
 
     results = analysis["results"]
@@ -152,8 +169,9 @@ def render_ap_analysis():
     levels = [*LEVELS.values(), UNKNOWN]
     for col, label in zip(st.columns(4), levels):
         col.metric(label, counts[label])
-    st.caption("Cây quyết định thử nghiệm học từ cấu hình mô phỏng. Mức rủi ro chỉ phản ánh "
-               "cấu hình đã ghi nhận. Trường suy luận được coi là chưa xác minh.")
+    real = analysis["version"] == "observed-config-rules-v1"
+    st.caption("Đánh giá cấu hình bằng bộ luật trên thông tin quan sát thực tế; không phải dự đoán AI."
+               if real else "Chế độ kiểm thử: mô hình cấu hình học từ dữ liệu mô phỏng.")
     rows = []
     for ap, item, detail in zip(aps, results, behavior["results"]):
         rows.append({"Tên WiFi (SSID)": ap["ssid"], "BSSID": ap["bssid"],
@@ -162,12 +180,15 @@ def render_ap_analysis():
                      "Dữ liệu": f"{item['coverage']}/4",
                      "Căn cứ dự đoán": item["reason"]})
     rows.sort(key=lambda r: levels.index(r["Rủi ro AI"]))
-    chosen = st.multiselect("Lọc bảng theo rủi ro AI", levels, key="ap_filter_risk",
+    chosen = st.multiselect("Lọc bảng theo rủi ro cấu hình" if real else "Lọc bảng theo rủi ro AI", levels, key="ap_filter_risk",
                             placeholder="Tất cả mức rủi ro")
     if chosen:
         rows = [row for row in rows if row["Rủi ro AI"] in chosen]
     st.caption(f"Bảng hiển thị {len(rows)}/{len(aps)} AP. Thống kê và danh sách chọn AP dùng toàn bộ lượt quét.")
     if rows:
+        if real:
+            rows = [dict(("Rủi ro cấu hình" if k == "Rủi ro AI" else k, v) for k, v in row.items())
+                    for row in rows]
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", row_height=78,
                      column_config={"Căn cứ dự đoán": st.column_config.TextColumn(width="large")})
     else:
@@ -176,11 +197,18 @@ def render_ap_analysis():
                "4 trường xác thực, mã hóa, PMF và WPS. Thiếu xác thực hoặc mã hóa thì bỏ qua dự đoán. "
                "Điểm và cảnh báo Evil Twin ở Tab 1 được tính riêng.")
     if any(ap.get("is_evil_twin_suspect") for ap in aps):
-        st.info("Có cảnh báo trùng tên mạng ở Tab 1. Hãy đối chiếu cả cảnh báo đó khi xem mức rủi ro AI.")
+        st.info("Có cảnh báo trùng tên mạng ở Tab 1. Hãy đối chiếu khi đánh giá cấu hình.")
     _inspect(scan, aps, results, behavior)
 
 
 def render_ap_evaluation():
+    from core.runtime import experiments_enabled
+    if not experiments_enabled():
+        st.subheader("Đánh giá cấu hình AP")
+        st.caption("Luồng thật dùng bộ luật trên xác thực, mã hóa, PMF và WPS quan sát được. "
+                   "Không báo độ chính xác của dữ liệu mô phỏng như chất lượng thực tế. "
+                   "AI lưu lượng và số liệu kiểm thử được trình bày riêng bên dưới.")
+        return
     st.subheader("Mô hình cấu hình AP · thử nghiệm")
     try:
         models = bundle()

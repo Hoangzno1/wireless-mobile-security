@@ -5,6 +5,8 @@ from pathlib import Path
 from ai_engine.ap_model import LEVELS, UNKNOWN, analyze_scan, classify
 from ai_engine.synthetic import bundle, expanded_model, predict_transition
 
+DATA = Path(__file__).resolve().parents[1] / "data" / "datasets"
+
 
 def rows(name):
     path = Path(__file__).resolve().parents[1] / "data" / "datasets" / name
