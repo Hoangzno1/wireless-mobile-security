@@ -37,6 +37,7 @@ from scapy.layers.dot11 import (  # type: ignore[import-untyped]
 )
 from scapy.layers.eap import EAPOL  # type: ignore[import-untyped]
 from scapy.layers.l2 import ARP, Ether  # type: ignore[import-untyped]
+import scapy.layers.ppi  # noqa: F401  # đăng ký bộ giải mã khung 802.11 PPI (DLT 192)
 from scapy.utils import PcapNgReader, PcapReader  # type: ignore[import-untyped]
 
 from ai_engine.feature_schema import (

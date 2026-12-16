@@ -55,3 +55,19 @@ def render_model_evaluation_tab() -> None:
         import pandas as pd
 
         st.dataframe(pd.DataFrame(models), use_container_width=True, hide_index=True)
+
+    importances = metrics.get("feature_importances")
+    if isinstance(importances, dict) and importances:
+        st.subheader("Độ quan trọng của 9 đặc trưng 802.11")
+        import pandas as pd
+
+        imp_series = pd.Series(importances).sort_values(ascending=False)
+        st.bar_chart(imp_series)
+
+    atk_metrics = metrics.get("attack_type_metrics")
+    if isinstance(atk_metrics, dict) and atk_metrics:
+        st.subheader("Hiệu năng phân loại chi tiết 5 nhóm lưu lượng")
+        import pandas as pd
+
+        atk_df = pd.DataFrame.from_dict(atk_metrics, orient="index")
+        st.dataframe(atk_df, use_container_width=True)

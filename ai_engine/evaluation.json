@@ -1,121 +1,625 @@
 {
-  "model_name": "Logistic Regression",
-  "model_version": "logistic_regression-80211-win1s-v1.0",
+  "model_name": "Random Forest",
+  "model_version": "random_forest-80211-win1s-v2.0",
   "feature_schema_version": "80211-win1s-v1",
-  "evaluation_split": "Group Split theo session_id — Held-out Test: 6 phiên / 124 cửa sổ (104 Normal, 20 Anomalous); Train: 12 phiên / 696 cửa sổ (568 Normal, 128 Anomalous)",
-  "selection_criterion": "Chọn mô hình theo Macro F1 cao nhất trên StratifiedGroupKFold (4-fold) của tập Train",
-  "precision_anomalous": 1.0,
-  "recall_anomalous": 0.9,
-  "macro_f1": 0.9689,
-  "false_alarm_rate": 0.0,
+  "decision_threshold": 0.52,
+  "best_params": {
+    "clf__class_weight": null,
+    "clf__max_depth": 5,
+    "clf__max_features": "sqrt",
+    "clf__min_samples_leaf": 4
+  },
+  "evaluation_split": "Group Split theo session_id trên FULL AWID3 + Open PCAP — Held-out Test: 36 phiên / 1,751 cửa sổ (1,202 Normal, 549 Anomalous); Train: 75 phiên / 4,254 cửa sổ (2,867 Normal, 1,387 Anomalous)",
+  "selection_criterion": "GridSearchCV tối ưu ROC-AUC (StratifiedGroupKFold 4-fold theo chiến dịch thu thập trên Train) + hiệu chỉnh ngưỡng quyết định Out-of-Fold giới hạn FAR <= 3%",
+  "precision_anomalous": 0.9173,
+  "recall_anomalous": 0.8689,
+  "macro_f1": 0.9226,
+  "false_alarm_rate": 0.0358,
   "class_labels": [
     "Normal",
     "Anomalous"
   ],
   "confusion_matrix": [
     [
-      104,
-      0
+      1159,
+      43
     ],
     [
-      2,
-      18
+      72,
+      477
     ]
   ],
   "models": [
     {
       "model": "Logistic Regression",
-      "train_cv_macro_f1": 0.9612,
-      "precision_anomalous": 1.0,
-      "recall_anomalous": 0.9,
-      "macro_f1": 0.9689,
-      "false_alarm_rate": 0.0
+      "train_cv_roc_auc": 0.744,
+      "train_oof_macro_f1": 0.6501,
+      "decision_threshold": 0.59,
+      "precision_anomalous": 0.898,
+      "recall_anomalous": 0.7541,
+      "macro_f1": 0.8734,
+      "false_alarm_rate": 0.0391
     },
     {
       "model": "Decision Tree",
-      "train_cv_macro_f1": 0.6847,
-      "precision_anomalous": 0.7692,
-      "recall_anomalous": 1.0,
-      "macro_f1": 0.9199,
-      "false_alarm_rate": 0.0577
+      "train_cv_roc_auc": 0.8195,
+      "train_oof_macro_f1": 0.7094,
+      "decision_threshold": 0.41,
+      "precision_anomalous": 0.7306,
+      "recall_anomalous": 0.9089,
+      "macro_f1": 0.8535,
+      "false_alarm_rate": 0.1531
     },
     {
       "model": "Random Forest",
-      "train_cv_macro_f1": 0.6261,
-      "precision_anomalous": 0.9474,
-      "recall_anomalous": 0.9,
-      "macro_f1": 0.9544,
-      "false_alarm_rate": 0.0096
+      "train_cv_roc_auc": 0.8312,
+      "train_oof_macro_f1": 0.6834,
+      "decision_threshold": 0.52,
+      "precision_anomalous": 0.9173,
+      "recall_anomalous": 0.8689,
+      "macro_f1": 0.9226,
+      "false_alarm_rate": 0.0358
     }
   ],
   "feature_importances": {
-    "packet_rate": 0.4642,
-    "deauth_ratio": 0.2362,
-    "rssi_std_dbm": 0.069,
-    "eapol_ratio": 0.0608,
-    "retry_ratio": 0.0485,
-    "beacon_ratio": 0.0431,
-    "seq_num_gap_avg": 0.0379,
-    "unique_bssid_count": 0.0234,
-    "arp_ratio": 0.0168
+    "deauth_ratio": 0.3175,
+    "packet_rate": 0.2772,
+    "beacon_ratio": 0.1363,
+    "arp_ratio": 0.1216,
+    "unique_bssid_count": 0.0436,
+    "seq_num_gap_avg": 0.0396,
+    "rssi_std_dbm": 0.0334,
+    "eapol_ratio": 0.0158,
+    "retry_ratio": 0.015
   },
-  "train_sessions": [
-    "sess_01_ws_nokia_wpa",
-    "sess_03_ws_mesh_arp",
-    "sess_05_ws_wpa2_5g",
-    "sess_06_ws_http_11n",
-    "sess_08_ac_80211n_wpa2",
-    "sess_09_ac_wpa_handshake",
-    "sess_10_ac_wpa3_sae",
-    "sess_11_ac_wep_ptw_flood",
-    "sess_13_ac_deauth_pmkid",
-    "sess_14_ac_eapol_retry",
-    "sess_15_ac_wpa_forced_hs",
-    "sess_18_mit_deauth_believe"
-  ],
+  "attack_type_macro_f1": 0.6362,
+  "attack_type_metrics": {
+    "Normal": {
+      "precision": 0.9502,
+      "recall": 0.8569,
+      "f1_score": 0.9011,
+      "support": 1202
+    },
+    "Deauth_Disassoc": {
+      "precision": 0.5239,
+      "recall": 0.9637,
+      "f1_score": 0.6788,
+      "support": 193
+    },
+    "Evil_Twin_RogueAP": {
+      "precision": 0.0787,
+      "recall": 0.0571,
+      "f1_score": 0.0662,
+      "support": 175
+    },
+    "KRACK_EAPOL": {
+      "precision": 0.7123,
+      "recall": 0.5778,
+      "f1_score": 0.638,
+      "support": 90
+    },
+    "ARP_Injection_MITM": {
+      "precision": 0.8125,
+      "recall": 1.0,
+      "f1_score": 0.8966,
+      "support": 91
+    }
+  },
+  "train_sessions_count": 75,
+  "test_sessions_count": 36,
   "test_sessions": [
-    "sess_02_ws_wpa_data",
-    "sess_04_ws_eap_tls",
-    "sess_07_ac_wds_bridge",
-    "sess_12_ac_wep_ptw_burst",
-    "sess_16_ac_wpa2_forced_hs",
-    "sess_17_mit_deauth_s4ntrx"
+    "awid3_arpmitm_b00",
+    "awid3_arpmitm_b01",
+    "awid3_arpmitm_b09",
+    "awid3_arpmitm_b10",
+    "awid3_disas_b00",
+    "awid3_disas_b01",
+    "awid3_disas_b02",
+    "awid3_disas_b03",
+    "awid3_disas_b04",
+    "awid3_disas_b05",
+    "awid3_disas_b06",
+    "awid3_disas_b07",
+    "awid3_disas_b08",
+    "awid3_disas_b09",
+    "awid3_disas_b10",
+    "awid3_krack_b00",
+    "awid3_krack_b01",
+    "awid3_krack_b09",
+    "awid3_krack_b10",
+    "awid3_rogueap_b00",
+    "awid3_rogueap_b01",
+    "awid3_rogueap_b02",
+    "awid3_rogueap_b03",
+    "awid3_rogueap_b04",
+    "awid3_rogueap_b05",
+    "awid3_rogueap_b06",
+    "awid3_rogueap_b07",
+    "awid3_rogueap_b08",
+    "awid3_rogueap_b09",
+    "awid3_rogueap_b10",
+    "pcap_02_ws_wpa_data",
+    "pcap_04_ws_eap_tls",
+    "pcap_07_ac_wds_bridge",
+    "pcap_12_ac_wep_ptw_burst",
+    "pcap_16_ac_wpa2_forced_hs",
+    "pcap_17_mit_deauth_s4ntrx"
   ],
+  "misclassified_test_total": 115,
   "misclassified_test_windows": [
     {
-      "session_id": "sess_16_ac_wpa2_forced_hs",
-      "window_start": "2026-01-01T15:00:00Z",
-      "true_label": "Anomalous",
-      "predicted_label": "Normal",
-      "anomalous_probability": 0.0707,
+      "session_id": "awid3_disas_b01",
+      "window_start": "2026-01-02T00:01:12Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5503,
       "features": {
-        "packet_rate": 39.0,
-        "deauth_ratio": 0.0769,
-        "beacon_ratio": 0.2821,
+        "packet_rate": 714.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.014,
         "eapol_ratio": 0.0,
-        "arp_ratio": 0.0,
-        "retry_ratio": 0.0,
-        "rssi_std_dbm": 0.0,
-        "seq_num_gap_avg": 413.0,
+        "arp_ratio": 0.0042,
+        "retry_ratio": 0.0014,
+        "rssi_std_dbm": 13.742,
+        "seq_num_gap_avg": 1.0556,
         "unique_bssid_count": 1.0
       }
     },
     {
-      "session_id": "sess_16_ac_wpa2_forced_hs",
-      "window_start": "2026-01-01T15:00:01Z",
-      "true_label": "Anomalous",
-      "predicted_label": "Normal",
-      "anomalous_probability": 0.0573,
+      "session_id": "awid3_disas_b01",
+      "window_start": "2026-01-02T00:01:19Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5419,
       "features": {
-        "packet_rate": 56.0,
+        "packet_rate": 768.0,
         "deauth_ratio": 0.0,
-        "beacon_ratio": 0.1786,
-        "eapol_ratio": 0.1429,
-        "arp_ratio": 0.0,
-        "retry_ratio": 0.0,
-        "rssi_std_dbm": 0.0,
-        "seq_num_gap_avg": 265.0811,
+        "beacon_ratio": 0.013,
+        "eapol_ratio": 0.0039,
+        "arp_ratio": 0.0013,
+        "retry_ratio": 0.0026,
+        "rssi_std_dbm": 8.7036,
+        "seq_num_gap_avg": 276.5769,
         "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_disas_b01",
+      "window_start": "2026-01-02T00:01:24Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.545,
+      "features": {
+        "packet_rate": 640.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0156,
+        "eapol_ratio": 0.0281,
+        "arp_ratio": 0.0156,
+        "retry_ratio": 0.0,
+        "rssi_std_dbm": 13.3765,
+        "seq_num_gap_avg": 350.6857,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_disas_b02",
+      "window_start": "2026-01-02T00:02:40Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.538,
+      "features": {
+        "packet_rate": 485.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0206,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0021,
+        "retry_ratio": 0.0,
+        "rssi_std_dbm": 10.5649,
+        "seq_num_gap_avg": 277.8136,
+        "unique_bssid_count": 3.0
+      }
+    },
+    {
+      "session_id": "awid3_disas_b05",
+      "window_start": "2026-01-02T00:05:04Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5785,
+      "features": {
+        "packet_rate": 939.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0106,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0032,
+        "retry_ratio": 0.0053,
+        "rssi_std_dbm": 11.112,
+        "seq_num_gap_avg": 591.4813,
+        "unique_bssid_count": 3.0
+      }
+    },
+    {
+      "session_id": "awid3_disas_b06",
+      "window_start": "2026-01-02T00:06:44Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5433,
+      "features": {
+        "packet_rate": 1510.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0066,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0013,
+        "retry_ratio": 0.0113,
+        "rssi_std_dbm": 12.1019,
+        "seq_num_gap_avg": 727.4773,
+        "unique_bssid_count": 6.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b00",
+      "window_start": "2026-01-04T00:00:59Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5927,
+      "features": {
+        "packet_rate": 1183.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0085,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0068,
+        "retry_ratio": 0.0,
+        "rssi_std_dbm": 15.424,
+        "seq_num_gap_avg": 380.2464,
+        "unique_bssid_count": 2.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b01",
+      "window_start": "2026-01-04T00:01:01Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5478,
+      "features": {
+        "packet_rate": 744.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0108,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0013,
+        "retry_ratio": 0.0094,
+        "rssi_std_dbm": 15.5963,
+        "seq_num_gap_avg": 417.9444,
+        "unique_bssid_count": 2.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b03",
+      "window_start": "2026-01-04T00:03:02Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5487,
+      "features": {
+        "packet_rate": 560.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0179,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0018,
+        "retry_ratio": 0.0018,
+        "rssi_std_dbm": 10.9757,
+        "seq_num_gap_avg": 255.6698,
+        "unique_bssid_count": 2.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b06",
+      "window_start": "2026-01-04T00:06:26Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5971,
+      "features": {
+        "packet_rate": 1639.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0061,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0031,
+        "retry_ratio": 0.0519,
+        "rssi_std_dbm": 11.2382,
+        "seq_num_gap_avg": 331.7936,
+        "unique_bssid_count": 4.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b06",
+      "window_start": "2026-01-04T00:06:32Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.5442,
+      "features": {
+        "packet_rate": 1237.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0081,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0016,
+        "retry_ratio": 0.0226,
+        "rssi_std_dbm": 12.5208,
+        "seq_num_gap_avg": 647.9741,
+        "unique_bssid_count": 2.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b06",
+      "window_start": "2026-01-04T00:06:46Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.556,
+      "features": {
+        "packet_rate": 1554.0,
+        "deauth_ratio": 0.0,
+        "beacon_ratio": 0.0058,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0013,
+        "retry_ratio": 0.0592,
+        "rssi_std_dbm": 11.191,
+        "seq_num_gap_avg": 279.1322,
+        "unique_bssid_count": 7.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b06",
+      "window_start": "2026-01-04T00:06:56Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.8924,
+      "features": {
+        "packet_rate": 3110.0,
+        "deauth_ratio": 0.0293,
+        "beacon_ratio": 0.0029,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.0296,
+        "rssi_std_dbm": 10.1502,
+        "seq_num_gap_avg": 241.2952,
+        "unique_bssid_count": 15.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b06",
+      "window_start": "2026-01-04T00:06:57Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.8975,
+      "features": {
+        "packet_rate": 1595.0,
+        "deauth_ratio": 0.0765,
+        "beacon_ratio": 0.0063,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.1103,
+        "rssi_std_dbm": 10.0238,
+        "seq_num_gap_avg": 387.7073,
+        "unique_bssid_count": 3.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b06",
+      "window_start": "2026-01-04T00:06:58Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.8984,
+      "features": {
+        "packet_rate": 1685.0,
+        "deauth_ratio": 0.162,
+        "beacon_ratio": 0.0059,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.13,
+        "rssi_std_dbm": 10.4505,
+        "seq_num_gap_avg": 285.6642,
+        "unique_bssid_count": 5.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b06",
+      "window_start": "2026-01-04T00:06:59Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.9026,
+      "features": {
+        "packet_rate": 1108.0,
+        "deauth_ratio": 0.1498,
+        "beacon_ratio": 0.0081,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.194,
+        "rssi_std_dbm": 10.4463,
+        "seq_num_gap_avg": 336.3086,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:00Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.971,
+      "features": {
+        "packet_rate": 1281.0,
+        "deauth_ratio": 0.2108,
+        "beacon_ratio": 0.007,
+        "eapol_ratio": 0.0016,
+        "arp_ratio": 0.0055,
+        "retry_ratio": 0.1343,
+        "rssi_std_dbm": 10.1102,
+        "seq_num_gap_avg": 305.6931,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:01Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.9567,
+      "features": {
+        "packet_rate": 1318.0,
+        "deauth_ratio": 0.1851,
+        "beacon_ratio": 0.0076,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0061,
+        "retry_ratio": 0.0986,
+        "rssi_std_dbm": 11.669,
+        "seq_num_gap_avg": 337.0701,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:02Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.9043,
+      "features": {
+        "packet_rate": 1491.0,
+        "deauth_ratio": 0.2019,
+        "beacon_ratio": 0.0067,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.0161,
+        "rssi_std_dbm": 11.6082,
+        "seq_num_gap_avg": 367.4877,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:03Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.9043,
+      "features": {
+        "packet_rate": 1428.0,
+        "deauth_ratio": 0.2185,
+        "beacon_ratio": 0.007,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.0329,
+        "rssi_std_dbm": 11.382,
+        "seq_num_gap_avg": 308.169,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:04Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.9043,
+      "features": {
+        "packet_rate": 1337.0,
+        "deauth_ratio": 0.1862,
+        "beacon_ratio": 0.006,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.0254,
+        "rssi_std_dbm": 11.6425,
+        "seq_num_gap_avg": 373.5642,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:05Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.9318,
+      "features": {
+        "packet_rate": 1063.0,
+        "deauth_ratio": 0.1392,
+        "beacon_ratio": 0.0094,
+        "eapol_ratio": 0.0009,
+        "arp_ratio": 0.0,
+        "retry_ratio": 0.0602,
+        "rssi_std_dbm": 11.4796,
+        "seq_num_gap_avg": 358.1218,
+        "unique_bssid_count": 2.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:06Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.964,
+      "features": {
+        "packet_rate": 1078.0,
+        "deauth_ratio": 0.0993,
+        "beacon_ratio": 0.0093,
+        "eapol_ratio": 0.0065,
+        "arp_ratio": 0.0093,
+        "retry_ratio": 0.0816,
+        "rssi_std_dbm": 11.191,
+        "seq_num_gap_avg": 410.5954,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:07Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.9583,
+      "features": {
+        "packet_rate": 1267.0,
+        "deauth_ratio": 0.1286,
+        "beacon_ratio": 0.0071,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0024,
+        "retry_ratio": 0.1255,
+        "rssi_std_dbm": 11.2538,
+        "seq_num_gap_avg": 297.9337,
+        "unique_bssid_count": 1.0
+      }
+    },
+    {
+      "session_id": "awid3_rogueap_b07",
+      "window_start": "2026-01-04T00:07:08Z",
+      "attack_type": "Normal",
+      "true_label": "Normal",
+      "predicted_label": "Anomalous",
+      "anomalous_probability": 0.9513,
+      "features": {
+        "packet_rate": 2610.0,
+        "deauth_ratio": 0.0586,
+        "beacon_ratio": 0.0034,
+        "eapol_ratio": 0.0,
+        "arp_ratio": 0.0008,
+        "retry_ratio": 0.3211,
+        "rssi_std_dbm": 10.0958,
+        "seq_num_gap_avg": 309.9779,
+        "unique_bssid_count": 5.0
       }
     }
   ],

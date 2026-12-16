@@ -63,7 +63,14 @@ def _build_report(scan: dict[str, Any] | None, traffic: dict[str, Any] | None) -
             "",
         ]
         for item in windows:
-            lines.append(f"- {item.get('window_start', 'thời gian không rõ')} — {item.get('prediction', 'không rõ')} (phiên {item.get('session_id', 'không rõ')})")
+            extra = ""
+            if item.get("attack_type") and str(item.get("attack_type")) != "Normal":
+                extra += f" [{item.get('attack_type')}]"
+            if item.get("top_reasons"):
+                extra += f" — Lý do SHAP: {item.get('top_reasons')}"
+            lines.append(
+                f"- {item.get('window_start', 'thời gian không rõ')} — {item.get('prediction', 'không rõ')}{extra} (phiên {item.get('session_id', 'không rõ')})"
+            )
     lines += [
         "",
         "## Giới hạn",
