@@ -279,8 +279,9 @@ def render_live_scanner_tab() -> None:
                 "Lưu ý: Trên Windows 11 cần bật quyền Location để đọc danh sách BSSID."
             )
         else:
-            st.info("CoreWLAN quét AP quanh máy Mac. macOS cần cấp Location Services cho ứng dụng "
-                    "chạy Python để hiển thị SSID và BSSID. PMF, WPS và mã hóa chỉ được xác nhận "
+            st.info("CoreWLAN quét AP quanh máy Mac qua WMS WiFi Scanner. Lần đầu macOS có thể "
+                    "yêu cầu cấp Location Services cho app quét này để hiển thị SSID và BSSID. "
+                    "PMF, WPS và mã hóa chỉ được xác nhận "
                     "khi CoreWLAN cung cấp Information Elements.")
 
     with action_col:

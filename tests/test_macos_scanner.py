@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import core.pcap_extractor  # Load Scapy before mocking sys.platform.
-from core.macos_scanner import scan_wifi_macos_with_status
+from core.macos_scanner import _scan_native_with_status, scan_wifi_macos_with_status
 
 
 class Channel:
@@ -63,8 +63,25 @@ def corewlan(networks):
 
 
 class MacOSScannerTests(unittest.TestCase):
+    def test_native_helper_result_is_normalized(self):
+        result = {"networks": [
+            {"ssid": "Office", "bssid": "aa:bb:cc:dd:ee:01", "rssi": -55,
+             "band": 2, "channel": 44, "security": [4], "ies": ""},
+            {"ssid": "Office", "bssid": "aa:bb:cc:dd:ee:01", "rssi": -65,
+             "band": 2, "channel": 44, "security": [4], "ies": ""},
+        ]}
+        with patch("core.macos_scanner._scan_app_bundle", return_value=(result, None)):
+            aps, error, warning = _scan_native_with_status()
+        self.assertIsNone(error)
+        self.assertIsNone(warning)
+        self.assertEqual(len(aps), 1)
+        self.assertEqual(aps[0].rssi_dbm, -55)
+        self.assertEqual(aps[0].authentication, "WPA2-Personal")
+        self.assertEqual(aps[0].encryption, "Unknown")
+
     def test_permission_redaction_is_error(self):
-        with patch("core.macos_scanner.sys.platform", "darwin"), \
+        with patch("core.macos_scanner._scan_native_with_status", return_value=(None, None, None)), \
+             patch("core.macos_scanner.sys.platform", "darwin"), \
              patch.dict(sys.modules, {"CoreWLAN": corewlan([Network(None)])}):
             aps, error, warning = scan_wifi_macos_with_status()
         self.assertEqual(aps, [])
@@ -74,7 +91,8 @@ class MacOSScannerTests(unittest.TestCase):
     def test_multiple_bssids_and_unknown_cipher(self):
         networks = [Network("aa:bb:cc:dd:ee:01", -70), Network("aa:bb:cc:dd:ee:01", -55),
                     Network("aa:bb:cc:dd:ee:02", -65)]
-        with patch("core.macos_scanner.sys.platform", "darwin"), \
+        with patch("core.macos_scanner._scan_native_with_status", return_value=(None, None, None)), \
+             patch("core.macos_scanner.sys.platform", "darwin"), \
              patch.dict(sys.modules, {"CoreWLAN": corewlan(networks)}):
             aps, error, warning = scan_wifi_macos_with_status()
         self.assertIsNone(error)
@@ -89,7 +107,8 @@ class MacOSScannerTests(unittest.TestCase):
     def test_rsn_information_elements_supply_cipher_and_pmf(self):
         body = bytes.fromhex("0100 000fac04 0100 000fac04 0100 000fac02 c000")
         ies = bytes([48, len(body)]) + body
-        with patch("core.macos_scanner.sys.platform", "darwin"), \
+        with patch("core.macos_scanner._scan_native_with_status", return_value=(None, None, None)), \
+             patch("core.macos_scanner.sys.platform", "darwin"), \
              patch.dict(sys.modules, {"CoreWLAN": corewlan([Network("aa:bb:cc:dd:ee:03", ies=ies)])}):
             aps, error, warning = scan_wifi_macos_with_status()
         self.assertIsNone(error)

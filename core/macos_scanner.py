@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import re
 import sys
+import base64
+import json
+import subprocess
+import tempfile
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 from core.wifi_scanner import WiFiNetwork
@@ -37,12 +42,11 @@ def _security(network, corewlan) -> str:
     return "Unknown"  # OWE and future security types need their own scoring rules.
 
 
-def _information_elements(network):
+def _information_elements(data):
     """Read RSN and WPS only when their information elements are available."""
     from core.pcap_extractor import _parse_rsn_ie_with_warning
     from core.windows_bss import parse_security
 
-    data = network.informationElementData()
     if data is None:
         return ("Unknown", "Unknown", "Unknown"), False, "Unknown", None
     raw = bytes(data)
@@ -68,10 +72,108 @@ def _information_elements(network):
     return parsed, security.advertised, security.wps, warning or None
 
 
+def _from_fields(ssid, bssid, rssi, band, channel, auth, ies):
+    """Normalize one CoreWLAN record and return the AP plus any IE warning."""
+    (rsn_auth, encryption, pmf), advertised, wps, warning = _information_elements(ies)
+    if auth == "Unknown" and rsn_auth != "Unknown":
+        auth = rsn_auth
+    if auth == "Open":
+        encryption = "None"
+    elif auth == "WEP":
+        encryption = "WEP"
+    rssi = int(rssi)
+    ap = WiFiNetwork(
+        ssid=str(ssid or "<Hidden SSID>"), bssid=str(bssid).lower(),
+        authentication=auth, encryption=encryption,
+        signal_percent=max(0, min(100, round(2 * (rssi + 100)))),
+        rssi_dbm=rssi, band=band, channel=int(channel),
+        pmf_status=pmf, wps_status=wps, wps_advertised=advertised,
+        source="live_corewlan",
+    )
+    return ap, warning
+
+
+def _scan_app_bundle():
+    """Launch the small native app so macOS can grant it Location authorization."""
+    root = Path(__file__).resolve().parent.parent
+    bundle = root / ".build" / "WMSWiFiScanner.app"
+    if not bundle.exists():
+        try:
+            built = subprocess.run(
+                [str(root / "scripts" / "build_macos_helper.sh")],
+                capture_output=True, text=True, timeout=45, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return None, f"Không thể tạo app quét macOS: {exc}"
+        if built.returncode or not bundle.exists():
+            return None, f"Không thể tạo app quét macOS: {built.stderr.strip() or built.stdout.strip()}"
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="wms-wifi-") as directory:
+            output = Path(directory) / "scan.json"
+            launched = subprocess.run(
+                ["/usr/bin/open", "-W", "-n", "-a", str(bundle), "--args", str(output)],
+                capture_output=True, text=True, timeout=60, check=False,
+            )
+            if launched.returncode or not output.exists():
+                return None, f"App quét macOS không trả kết quả: {launched.stderr.strip()}"
+            result = json.loads(output.read_text())
+            if not isinstance(result, dict):
+                return None, "App quét macOS trả dữ liệu không hợp lệ."
+            return result, None
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        return None, f"Không đọc được kết quả quét macOS: {exc}"
+
+
+def _scan_native_with_status():
+    result, error = _scan_app_bundle()
+    if result is None:
+        return None, error, None
+    if result.get("error"):
+        return [], result["error"], None
+    found = {}
+    redacted = 0
+    warnings = []
+    labels = ((13, "WPA2/WPA3"), (12, "WPA3-Enterprise"),
+              (11, "WPA3-Personal"), (9, "WPA2-Enterprise"),
+              (4, "WPA2-Personal"), (7, "WPA-Enterprise"),
+              (2, "WPA-Personal"), (1, "WEP"), (0, "Open"))
+    for item in result.get("networks", []):
+        if not isinstance(item, dict):
+            warnings.append("Bỏ qua một bản ghi WiFi không hợp lệ.")
+            continue
+        bssid = item.get("bssid")
+        if not isinstance(bssid, str) or not _BSSID.fullmatch(bssid):
+            redacted += 1
+            continue
+        try:
+            flags = set(item.get("security", []))
+            auth = next((label for value, label in labels if value in flags), "Unknown")
+            band = {1: "2.4 GHz", 2: "5 GHz", 3: "6 GHz"}.get(item.get("band"), "Unknown")
+            ies = base64.b64decode(item["ies"], validate=True) if item.get("ies") else None
+            ap, warning = _from_fields(
+                item.get("ssid"), bssid, item["rssi"], band, item.get("channel", 0), auth, ies,
+            )
+            if warning:
+                warnings.append(f"{bssid}: {warning}")
+            if ap.bssid not in found or ap.rssi_dbm > found[ap.bssid].rssi_dbm:
+                found[ap.bssid] = ap
+        except (KeyError, TypeError, ValueError) as exc:
+            warnings.append(f"Bỏ qua BSSID {bssid}: {exc}")
+    if redacted and not found:
+        return [], "macOS đang ẩn BSSID của WMS WiFi Scanner. Cấp Location Services cho app này.", None
+    if redacted:
+        warnings.append(f"{redacted} AP thiếu BSSID đã được bỏ qua.")
+    return list(found.values()), None, " ".join(warnings) or None
+
+
 def scan_wifi_macos_with_status() -> Tuple[List[WiFiNetwork], Optional[str], Optional[str]]:
     """Return networks, a fatal error, and a nonfatal data-quality warning."""
     if sys.platform != "darwin":
         return [], "Quét CoreWLAN chỉ hỗ trợ macOS.", None
+    native, native_error, native_warning = _scan_native_with_status()
+    if native is not None:
+        return native, native_error, native_warning
     try:
         import CoreWLAN
     except ImportError:
@@ -112,25 +214,12 @@ def scan_wifi_macos_with_status() -> Tuple[List[WiFiNetwork], Optional[str], Opt
                     }
                     band = bands.get(channel.channelBand(), "Unknown") if channel else "Unknown"
                     number = int(channel.channelNumber()) if channel else 0
-                    auth = _security(network, CoreWLAN)
-                    (rsn_auth, encryption, pmf), advertised, wps, ie_warning = _information_elements(network)
+                    ap, ie_warning = _from_fields(
+                        network.ssid(), bssid, network.rssiValue(), band, number,
+                        _security(network, CoreWLAN), network.informationElementData(),
+                    )
                     if ie_warning:
                         warnings.append(f"{bssid}: {ie_warning}")
-                    if auth == "Unknown" and rsn_auth != "Unknown":
-                        auth = rsn_auth
-                    if auth == "Open":
-                        encryption = "None"
-                    elif auth == "WEP":
-                        encryption = "WEP"
-                    rssi = int(network.rssiValue())
-                    ap = WiFiNetwork(
-                        ssid=str(network.ssid() or "<Hidden SSID>"),
-                        bssid=str(bssid).lower(), authentication=auth,
-                        encryption=encryption, signal_percent=max(0, min(100, round(2 * (rssi + 100)))),
-                        rssi_dbm=rssi, band=band, channel=number,
-                        pmf_status=pmf, wps_status=wps, wps_advertised=advertised,
-                        source="live_corewlan",
-                    )
                     if ap.bssid not in found or ap.rssi_dbm > found[ap.bssid].rssi_dbm:
                         found[ap.bssid] = ap
                 except (TypeError, ValueError, AttributeError) as exc:
@@ -139,7 +228,7 @@ def scan_wifi_macos_with_status() -> Tuple[List[WiFiNetwork], Optional[str], Opt
             warnings.append(f"CoreWLAN không quét được card WiFi: {exc}")
 
     if scanned and redacted == scanned:
-        return [], _LOCATION_HELP, " ".join(warnings) or None
+        return [], _LOCATION_HELP, native_error or " ".join(warnings) or None
     if redacted:
         warnings.append(f"{redacted} AP thiếu BSSID đã được bỏ qua. Kiểm tra quyền Location.")
     if not scanned and warnings:
