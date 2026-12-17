@@ -265,7 +265,11 @@ def render_live_scanner_tab() -> None:
     )
 
     platform_name = _live_platform()
-    mode_col, scenario_col, action_col = st.columns([2, 3, 1.5])
+    if st.session_state.get("live_scanner_mode") == LIVE_LABEL:
+        mode_col, action_col = st.columns([2, 1.5])
+        scenario_col = None
+    else:
+        mode_col, scenario_col, action_col = st.columns([2, 3, 1.5])
     with mode_col:
         scan_mode = st.radio(
             "Chế độ quét",
@@ -275,8 +279,8 @@ def render_live_scanner_tab() -> None:
         )
 
     scenario_key = "mixed_campus"
-    with scenario_col:
-        if scan_mode == DEMO_LABEL:
+    if scan_mode == DEMO_LABEL:
+        with scenario_col:
             scenarios = get_simulated_scenarios()
             scenario_key = st.selectbox(
                 "Chọn kịch bản kiểm thử",
@@ -285,19 +289,8 @@ def render_live_scanner_tab() -> None:
                 key="live_scanner_scenario",
             )
             st.caption(SIMULATED_SCENARIOS[scenario_key]["description"])
-        elif platform_name == "windows":
-            st.info(
-                "Đã nhận dạng Windows. Native WiFi API đọc PMF và WPS mà từng AP quảng bá. "
-                "Lưu ý: Trên Windows 11 cần bật quyền Location để đọc danh sách BSSID."
-            )
-        elif platform_name == "macos":
-            st.info("Đã nhận dạng macOS. CoreWLAN quét AP quanh máy Mac qua WMS WiFi Scanner. "
-                    "Lần đầu macOS có thể "
-                    "yêu cầu cấp Location Services cho app quét này để hiển thị SSID và BSSID. "
-                    "PMF, WPS và mã hóa chỉ được xác nhận "
-                    "khi CoreWLAN cung cấp Information Elements.")
-        else:
-            st.warning("Quét thực tế hiện hỗ trợ Windows và macOS. Hệ điều hành này chưa được hỗ trợ.")
+    elif platform_name == "unsupported":
+        st.warning("Quét thực tế hiện hỗ trợ Windows và macOS. Hệ điều hành này chưa được hỗ trợ.")
 
     with action_col:
         st.write("")
