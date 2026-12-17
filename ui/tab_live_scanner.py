@@ -99,7 +99,6 @@ def _security_label(ap, key):
 def _render_evil_twin_alerts(alerts: List[Dict[str, Any]]) -> None:
     """Hiển thị khu vực cảnh báo Access Point giả mạo (Evil Twin)."""
     if not alerts:
-        st.info("Không có cảnh báo Evil Twin từ các AP đủ dữ liệu để so sánh.")
         return
 
     st.error(f"🚨 {len(alerts)} cảnh báo nghi ngờ Evil Twin cần xác minh")
@@ -394,7 +393,11 @@ def render_live_scanner_tab() -> None:
     average = summary["average_score"]
     m2.metric("Điểm TB (AP đã xếp hạng)", "—" if average is None else f"{average} / 100")
     m3.metric("AP rủi ro cao (D/F)", summary["high_risk_count"])
-    m4.metric("Cảnh báo Evil Twin", summary["evil_twin_count"])
+    m4.metric(
+        "Cảnh báo Evil Twin", summary["evil_twin_count"],
+        help="Số 0 nghĩa là chưa thấy dấu hiệu trong các AP đủ dữ liệu để so sánh; "
+             "không chứng minh mọi mạng đều an toàn.",
+    )
 
     if result["scan_mode"].startswith("simulation:"):
         st.info("Dữ liệu mô phỏng · Kết quả chỉ dùng để kiểm thử.")
