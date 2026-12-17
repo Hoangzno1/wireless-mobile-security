@@ -21,7 +21,8 @@ def app():
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_macos_mode_displays_live_results(self):
+    @patch("ui.tab_live_scanner._live_platform", return_value="macos")
+    def test_macos_mode_displays_live_results(self, _platform):
         from core.wifi_scanner import WiFiNetwork
 
         network = WiFiNetwork(
@@ -30,7 +31,8 @@ class WorkflowTests(unittest.TestCase):
             band="5 GHz", channel=44, source="live_corewlan",
         )
         a = app()
-        a.radio[0].set_value("Quét trực tiếp (macOS)").run()
+        self.assertEqual(a.radio[0].options, ["Mô phỏng (Demo)", "Quét thực tế"])
+        a.radio[0].set_value("Quét thực tế").run()
         with patch("ui.tab_live_scanner.scan_wifi_macos_with_status", return_value=([network], None, None)):
             a.button[0].click().run()
         scan = a.session_state["wifi_scan_result"]
@@ -58,7 +60,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("wifi_scan_result", a.session_state)
         self.assertFalse(a.exception)
 
-    def test_auto_waits_after_completion_and_replaces_warning(self):
+    @patch("ui.tab_live_scanner._live_platform", return_value="windows")
+    def test_auto_waits_after_completion_and_replaces_warning(self, _platform):
         a = app()
         a.radio[0].set_value(a.radio[0].options[1]).run()
         clock = [100.0]
@@ -90,7 +93,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertIsNone(a.session_state["wifi_scan_result"]["refresh_warning"])
             self.assertFalse(a.exception)
 
-    def test_manual_resets_timer_and_disable_cancels(self):
+    @patch("ui.tab_live_scanner._live_platform", return_value="windows")
+    def test_manual_resets_timer_and_disable_cancels(self, _platform):
         a = app()
         a.radio[0].set_value(a.radio[0].options[1]).run()
         with patch("ui.tab_live_scanner.monotonic", return_value=10) as clock, \
@@ -112,7 +116,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(a.session_state["wifi_next_refresh"], 260)
             self.assertFalse(a.exception)
 
-    def test_failed_refresh(self):
+    @patch("ui.tab_live_scanner._live_platform", return_value="windows")
+    def test_failed_refresh(self, _platform):
         a = app()
         a.radio[0].set_value(a.radio[0].options[1]).run()
         with patch("ui.tab_live_scanner.scan_wifi_windows_with_status",

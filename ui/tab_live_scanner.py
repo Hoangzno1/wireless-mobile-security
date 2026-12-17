@@ -36,6 +36,17 @@ from core.wifi_scanner import (
 SESSION_RESULT_KEY = "wifi_scan_result"
 AUTO_INTERVAL = 60
 DEADLINE_KEY = "wifi_next_refresh"
+DEMO_LABEL = "Mô phỏng (Demo)"
+LIVE_LABEL = "Quét thực tế"
+
+
+def _live_platform() -> str:
+    """Select the scanner for the operating system running the app server."""
+    if sys.platform == "darwin":
+        return "macos"
+    if sys.platform.startswith("win"):
+        return "windows"
+    return "unsupported"
 
 
 def _auto_refresh_due(enabled: bool) -> bool:
@@ -253,18 +264,19 @@ def render_live_scanner_tab() -> None:
         "hoặc chạy kịch bản mô phỏng để chấm điểm bảo mật (0–100, A–F) và phát hiện Evil Twin."
     )
 
+    platform_name = _live_platform()
     mode_col, scenario_col, action_col = st.columns([2, 3, 1.5])
     with mode_col:
         scan_mode = st.radio(
             "Chế độ quét",
-            options=["Kịch bản mô phỏng (Demo)", "Quét trực tiếp (Windows)", "Quét trực tiếp (macOS)"],
+            options=[DEMO_LABEL, LIVE_LABEL],
             horizontal=False,
             key="live_scanner_mode",
         )
 
     scenario_key = "mixed_campus"
     with scenario_col:
-        if scan_mode == "Kịch bản mô phỏng (Demo)":
+        if scan_mode == DEMO_LABEL:
             scenarios = get_simulated_scenarios()
             scenario_key = st.selectbox(
                 "Chọn kịch bản kiểm thử",
@@ -273,34 +285,41 @@ def render_live_scanner_tab() -> None:
                 key="live_scanner_scenario",
             )
             st.caption(SIMULATED_SCENARIOS[scenario_key]["description"])
-        elif scan_mode == "Quét trực tiếp (Windows)":
+        elif platform_name == "windows":
             st.info(
-                "Native WiFi API đọc PMF và WPS mà từng AP quảng bá. "
+                "Đã nhận dạng Windows. Native WiFi API đọc PMF và WPS mà từng AP quảng bá. "
                 "Lưu ý: Trên Windows 11 cần bật quyền Location để đọc danh sách BSSID."
             )
-        else:
-            st.info("CoreWLAN quét AP quanh máy Mac qua WMS WiFi Scanner. Lần đầu macOS có thể "
+        elif platform_name == "macos":
+            st.info("Đã nhận dạng macOS. CoreWLAN quét AP quanh máy Mac qua WMS WiFi Scanner. "
+                    "Lần đầu macOS có thể "
                     "yêu cầu cấp Location Services cho app quét này để hiển thị SSID và BSSID. "
                     "PMF, WPS và mã hóa chỉ được xác nhận "
                     "khi CoreWLAN cung cấp Information Elements.")
+        else:
+            st.warning("Quét thực tế hiện hỗ trợ Windows và macOS. Hệ điều hành này chưa được hỗ trợ.")
 
     with action_col:
         st.write("")
         st.write("")
         btn_label = (
             "🔍 Quét WiFi ngay"
-            if scan_mode != "Kịch bản mô phỏng (Demo)"
+            if scan_mode == LIVE_LABEL
             else "▶️ Chạy mô phỏng"
         )
-        run_clicked = st.button(btn_label, type="primary", width="stretch")
+        run_clicked = st.button(
+            btn_label, type="primary", width="stretch",
+            disabled=scan_mode == LIVE_LABEL and platform_name == "unsupported",
+        )
 
-    live = scan_mode != "Kịch bản mô phỏng (Demo)"
-    macos = scan_mode == "Quét trực tiếp (macOS)"
-    auto = live and st.checkbox(
+    live = scan_mode == LIVE_LABEL
+    macos = platform_name == "macos"
+    auto = live and platform_name != "unsupported" and st.checkbox(
         "Tự động quét mỗi 60 giây", value=False, key="wifi_auto_scan",
         help="Lần đầu sau 60 giây. Mỗi lần quét xong, kể cả quét thủ công, bộ đếm bắt đầu lại từ 60 giây.",
     )
-    source = ("live_corewlan" if macos else "live_netsh") if live else f"simulation:{scenario_key}"
+    source = ({"macos": "live_corewlan", "windows": "live_netsh"}.get(
+        platform_name, "live_unsupported") if live else f"simulation:{scenario_key}")
     save_history = st.checkbox(
         "Lưu lịch sử quét kèm tên WiFi (SSID) trên máy chạy ứng dụng", value=False,
         key="save_history_with_ssid",

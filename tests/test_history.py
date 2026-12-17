@@ -82,7 +82,8 @@ class HistoryTests(unittest.TestCase):
 
     def test_view_compare_and_clear_only_selected_source(self):
         read, clear = history.recent, history.clear
-        with patch.object(history, "recent", side_effect=lambda source: read(source, self.path)), \
+        with patch("ui.tab_live_scanner._live_platform", return_value="windows"), \
+                patch.object(history, "recent", side_effect=lambda source: read(source, self.path)), \
                 patch.object(history, "clear", side_effect=lambda source, i: clear(source, i, self.path)):
             app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"),
                                     default_timeout=25).run()
