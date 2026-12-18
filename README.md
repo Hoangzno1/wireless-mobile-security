@@ -18,7 +18,7 @@
 Ứng dụng giúp người dùng kiểm tra cấu hình điểm truy cập WiFi (AP), nhận diện dấu hiệu bất thường trong lưu lượng và chọn biện pháp khắc phục dựa trên kết quả phân tích.
 
 > [!NOTE]
-> **Có thể chạy trọn luồng 4 Tab ngoại tuyến (không cần API key):** Tab 1 quét WiFi trên Windows hoặc thử bốn kịch bản mô phỏng; Tab 2 tự phân tích từng AP từ Tab 1 và có thể phân tích thêm tệp lưu lượng; Tab 3 tổng hợp khuyến nghị & xuất báo cáo Markdown hoặc PDF; Tab 4 hiển thị số liệu so sánh mô hình và ma trận nhầm lẫn.
+> **Có thể chạy trọn luồng 4 Tab ngoại tuyến (không cần API key):** Tab 1 quét WiFi trên Windows/macOS hoặc thử bốn kịch bản mô phỏng; Tab 2 tự phân tích từng AP từ Tab 1 và có thể phân tích thêm tệp lưu lượng; Tab 3 tổng hợp khuyến nghị & xuất báo cáo Markdown hoặc PDF; Tab 4 hiển thị số liệu so sánh mô hình và ma trận nhầm lẫn.
 
 <a name="team"></a>
 
@@ -117,11 +117,27 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Chọn **Kịch bản mô phỏng (Demo)**, chọn một kịch bản và nhấn nút chạy. Xem bảng điểm từng AP, mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét trực tiếp cần Windows, bộ điều hợp WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
+Chọn **Mô phỏng (Demo)** để chạy kịch bản, hoặc **Quét thực tế** để app tự nhận dạng Windows/macOS và chọn bộ quét tương ứng. Xem bảng điểm từng AP và mở phần chi tiết để kiểm tra lý do chấm điểm. Chế độ quét thực tế cần card WiFi và quyền truy cập phù hợp. Chỉ sử dụng trên mạng được phép đánh giá.
+
+### Quét WiFi trực tiếp trên macOS
+
+Trên macOS với Python 3.13 hoặc 3.14, mở Terminal ở thư mục dự án và chạy:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run app.py
+```
+
+Trong Tab 1, chọn **Quét thực tế** và nhấn **Quét WiFi ngay**; app tự nhận dạng macOS. Lần đầu, ứng dụng tạo một helper macOS nhỏ tại `.build/WMSWiFiScanner.app` bằng Swift và có thể hiện hộp thoại xin quyền vị trí. Cấp **Location Services** cho **WMS WiFi Scanner** tại **System Settings → Privacy & Security → Location Services**. Quyền này thuộc app quét riêng, không cần cấp cho ChatGPT hoặc Terminal. Máy cần Xcode Command Line Tools (`xcode-select --install`) để tạo helper; có thể tạo trước bằng `./scripts/build_macos_helper.sh`. Sau khi cấp quyền, quét lại. Helper ghi kết quả vào tệp tạm cục bộ và xóa sau khi ứng dụng đọc; không gửi danh sách mạng đi nơi khác.
+
+Nếu không tạo được helper, ứng dụng thử quét trực tiếp bằng PyObjC. Trường hợp macOS che toàn bộ BSSID, lượt quét thất bại với hướng dẫn quyền vị trí thay vì ghi dữ liệu rỗng thành dữ liệu thật.
+
+CoreWLAN cung cấp tín hiệu, kênh và loại xác thực. Mã hóa, PMF và WPS chỉ được xác nhận khi macOS cung cấp Information Elements của AP. Trường thiếu dữ liệu hiển thị **Chưa xác minh**, có thể làm AP chưa đủ điều kiện xếp hạng. Tính năng này quét cấu hình AP; phân tích lưu lượng ở Tab 2 vẫn cần tệp PCAP/CSV được thu thập hợp pháp bằng công cụ riêng.
 
 ### Kiểm tra quét trực tiếp trên Windows
 
-Chạy ứng dụng trên máy Windows có card WiFi. Trong Tab 1, chọn **Quét trực tiếp (Windows netsh)** rồi nhấn nút quét. Ứng dụng yêu cầu Windows làm mới danh sách qua `WlanScan`, chờ thông báo tối đa 10 giây rồi đọc kết quả bằng `netsh`. Nếu Windows từ chối hoặc không xác nhận, kiểm tra cảnh báo trước khi sử dụng kết quả. Thời điểm đọc danh sách có thể khác thời điểm Windows cập nhật dữ liệu.
+Chạy ứng dụng trên máy Windows có card WiFi. Trong Tab 1, chọn **Quét thực tế** rồi nhấn nút quét; app tự nhận dạng Windows. Ứng dụng yêu cầu Windows làm mới danh sách qua `WlanScan`, chờ thông báo tối đa 10 giây rồi đọc kết quả bằng `netsh`. Nếu Windows từ chối hoặc không xác nhận, kiểm tra cảnh báo trước khi sử dụng kết quả. Thời điểm đọc danh sách có thể khác thời điểm Windows cập nhật dữ liệu.
 
 Tùy chọn **Tự động quét mỗi 60 giây** mặc định tắt và cần Streamlit có `st.fragment`. Khi bật, bộ đếm chờ 60 giây trước lần quét đầu. Muốn quét ngay, nhấn **Quét WiFi ngay**. Sau mỗi lần quét tự động hoặc thủ công, kể cả lần thất bại, bộ đếm bắt đầu lại từ 60 giây. Chuyển tab trong dashboard không làm quét sớm. Tắt tùy chọn để hủy lịch. Cảnh báo hết hạn được thay bằng thông báo thành công khi Windows xác nhận lần quét sau. Độ đầy đủ dữ liệu tính theo số tiêu chí quan sát trực tiếp trên tổng số 4 tiêu chí. Một SSID có thể xuất hiện trên nhiều dòng với BSSID khác nhau.
 
@@ -202,7 +218,7 @@ Tab 1 lưu vào `st.session_state["wifi_scan_result"]`. Các tab khác đọc b�
 
 | Trường | Nội dung |
 |---|---|
-| `scan_mode` | `live_netsh` hoặc `simulation:<tên_kịch_bản>` |
+| `scan_mode` | `live_netsh`, `live_corewlan` hoặc `simulation:<tên_kịch_bản>` |
 | `scanned_at` | Thời điểm quét theo định dạng `YYYY-MM-DD HH:MM:SS` |
 | `scored_networks` | Danh sách từ điển chứa kết quả từng AP |
 | `evil_twin_alerts` | Danh sách cảnh báo cần xác minh |

@@ -23,6 +23,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from core import scan_history
+from core.macos_scanner import scan_wifi_macos_with_status
 from ui.history import render_history
 from core.security_scorer import EvilTwinAlert, ScoredNetwork, evaluate_networks
 from core.wifi_scanner import (
@@ -35,6 +36,17 @@ from core.wifi_scanner import (
 SESSION_RESULT_KEY = "wifi_scan_result"
 AUTO_INTERVAL = 60
 DEADLINE_KEY = "wifi_next_refresh"
+DEMO_LABEL = "Mô phỏng (Demo)"
+LIVE_LABEL = "Quét thực tế"
+
+
+def _live_platform() -> str:
+    """Select the scanner for the operating system running the app server."""
+    if sys.platform == "darwin":
+        return "macos"
+    if sys.platform.startswith("win"):
+        return "windows"
+    return "unsupported"
 
 
 def _auto_refresh_due(enabled: bool) -> bool:
@@ -87,7 +99,6 @@ def _security_label(ap, key):
 def _render_evil_twin_alerts(alerts: List[Dict[str, Any]]) -> None:
     """Hiển thị khu vực cảnh báo Access Point giả mạo (Evil Twin)."""
     if not alerts:
-        st.info("Không có cảnh báo Evil Twin từ các AP đủ dữ liệu để so sánh.")
         return
 
     st.error(f"🚨 {len(alerts)} cảnh báo nghi ngờ Evil Twin cần xác minh")
@@ -201,7 +212,7 @@ def _render_ap_detail_inspector(scored_networks: List[Dict[str, Any]]) -> None:
         key="live_scanner_detail_select",
     )
     ap = options[selected_label]
-    if ap["source"] == "live_netsh":
+    if ap["source"] in ("live_netsh", "live_corewlan"):
         observed = sum(value == "observed" for value in ap["evidence"].values())
         st.caption(f"Quan sát trực tiếp: {observed}/4 tiêu chí ({observed * 25}%). "
                    "Tỷ lệ này thể hiện độ đầy đủ dữ liệu, không phải điểm bảo mật.")
@@ -248,22 +259,27 @@ def render_live_scanner_tab() -> None:
     """Hàm chính dựng giao diện Tab 1 (Live WiFi Security Scanner)."""
     st.header("📡 Quét WiFi & Đánh giá An toàn IEEE 802.11")
     st.caption(
-        "Quét WiFi trên Windows bằng Native WiFi API và netsh "
+        "Quét WiFi trên Windows hoặc macOS "
         "hoặc chạy kịch bản mô phỏng để chấm điểm bảo mật (0–100, A–F) và phát hiện Evil Twin."
     )
 
-    mode_col, scenario_col, action_col = st.columns([2, 3, 1.5])
+    platform_name = _live_platform()
+    if st.session_state.get("live_scanner_mode") == LIVE_LABEL:
+        mode_col, action_col = st.columns([2, 1.5])
+        scenario_col = None
+    else:
+        mode_col, scenario_col, action_col = st.columns([2, 3, 1.5])
     with mode_col:
         scan_mode = st.radio(
             "Chế độ quét",
-            options=["Kịch bản mô phỏng (Demo)", "Quét trực tiếp (Windows)"],
+            options=[DEMO_LABEL, LIVE_LABEL],
             horizontal=False,
             key="live_scanner_mode",
         )
 
     scenario_key = "mixed_campus"
-    with scenario_col:
-        if scan_mode == "Kịch bản mô phỏng (Demo)":
+    if scan_mode == DEMO_LABEL:
+        with scenario_col:
             scenarios = get_simulated_scenarios()
             scenario_key = st.selectbox(
                 "Chọn kịch bản kiểm thử",
@@ -272,28 +288,30 @@ def render_live_scanner_tab() -> None:
                 key="live_scanner_scenario",
             )
             st.caption(SIMULATED_SCENARIOS[scenario_key]["description"])
-        else:
-            st.info(
-                "Native WiFi API đọc PMF và WPS mà từng AP quảng bá. "
-                "Lưu ý: Trên Windows 11 cần bật quyền Location để đọc danh sách BSSID."
-            )
+    elif platform_name == "unsupported":
+        st.warning("Quét thực tế hiện hỗ trợ Windows và macOS. Hệ điều hành này chưa được hỗ trợ.")
 
     with action_col:
         st.write("")
         st.write("")
         btn_label = (
             "🔍 Quét WiFi ngay"
-            if scan_mode == "Quét trực tiếp (Windows)"
+            if scan_mode == LIVE_LABEL
             else "▶️ Chạy mô phỏng"
         )
-        run_clicked = st.button(btn_label, type="primary", width="stretch")
+        run_clicked = st.button(
+            btn_label, type="primary", width="stretch",
+            disabled=scan_mode == LIVE_LABEL and platform_name == "unsupported",
+        )
 
-    live = scan_mode == "Quét trực tiếp (Windows)"
-    auto = live and st.checkbox(
+    live = scan_mode == LIVE_LABEL
+    macos = platform_name == "macos"
+    auto = live and platform_name != "unsupported" and st.checkbox(
         "Tự động quét mỗi 60 giây", value=False, key="wifi_auto_scan",
         help="Lần đầu sau 60 giây. Mỗi lần quét xong, kể cả quét thủ công, bộ đếm bắt đầu lại từ 60 giây.",
     )
-    source = "live_netsh" if live else f"simulation:{scenario_key}"
+    source = ({"macos": "live_corewlan", "windows": "live_netsh"}.get(
+        platform_name, "live_unsupported") if live else f"simulation:{scenario_key}")
     save_history = st.checkbox(
         "Lưu lịch sử quét kèm tên WiFi (SSID) trên máy chạy ứng dụng", value=False,
         key="save_history_with_ssid",
@@ -308,13 +326,15 @@ def render_live_scanner_tab() -> None:
     due = _auto_refresh_due(auto)
     if due or run_clicked:
         st.session_state.pop(SESSION_RESULT_KEY, None)
-        # Disarm while blocked in Windows or saving history. A rerun must not double-scan.
+        # Disarm while scanning or saving history. A rerun must not double-scan.
         st.session_state.pop(DEADLINE_KEY, None)
         try:
             with st.spinner("Đang thu thập và đánh giá dữ liệu WiFi…"):
                 warning = None
                 if live:
-                    networks, error, warning = scan_wifi_windows_with_status()
+                    networks, error, warning = (
+                        scan_wifi_macos_with_status() if macos else scan_wifi_windows_with_status()
+                    )
                     if error:
                         if warning:
                             st.warning(warning)
@@ -355,10 +375,10 @@ def render_live_scanner_tab() -> None:
     summary = result["summary"]
     st.divider()
     st.caption(f"Đọc danh sách lúc: `{result['scanned_at']}` | Nguồn dữ liệu: `{result['scan_mode']}`")
-    if result["scan_mode"] == "live_netsh":
+    if result["scan_mode"] in ("live_netsh", "live_corewlan"):
         if result.get("refresh_warning"):
             st.warning(result["refresh_warning"])
-        elif "refresh_warning" in result:
+        elif result["scan_mode"] == "live_netsh" and "refresh_warning" in result:
             st.success("Windows đã xác nhận quét xong.")
         aps = result["scored_networks"]
         pmf = sum(ap["evidence"]["pmf_status"] == "observed" for ap in aps)
@@ -373,7 +393,11 @@ def render_live_scanner_tab() -> None:
     average = summary["average_score"]
     m2.metric("Điểm TB (AP đã xếp hạng)", "—" if average is None else f"{average} / 100")
     m3.metric("AP rủi ro cao (D/F)", summary["high_risk_count"])
-    m4.metric("Cảnh báo Evil Twin", summary["evil_twin_count"])
+    m4.metric(
+        "Cảnh báo Evil Twin", summary["evil_twin_count"],
+        help="Số 0 nghĩa là chưa thấy dấu hiệu trong các AP đủ dữ liệu để so sánh; "
+             "không chứng minh mọi mạng đều an toàn.",
+    )
 
     if result["scan_mode"].startswith("simulation:"):
         st.info("Dữ liệu mô phỏng · Kết quả chỉ dùng để kiểm thử.")

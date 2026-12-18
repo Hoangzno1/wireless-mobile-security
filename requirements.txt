@@ -7,3 +7,4 @@ scapy>=2.5
 shap>=0.45
 matplotlib>=3.8,<4
 reportlab>=4.0,<5
+pyobjc-framework-CoreWLAN>=11,<14; sys_platform == "darwin"

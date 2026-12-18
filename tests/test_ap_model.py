@@ -56,7 +56,8 @@ class APTests(unittest.TestCase):
         self.assertEqual(app.session_state["traffic_result"], traffic)
         self.assertFalse(app.exception)
 
-    def test_live_duplicates_refresh_and_failure(self):
+    @patch("ui.tab_live_scanner._live_platform", return_value="windows")
+    def test_live_duplicates_refresh_and_failure(self, _platform):
         app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
         app.radio[0].set_value(app.radio[0].options[1]).run()
         aps = [WiFiNetwork("Lab", "02:00:00:00:00:01", "Open", "None", 80, -60),

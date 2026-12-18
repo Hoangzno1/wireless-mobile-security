@@ -125,10 +125,12 @@ def render_ap_analysis():
         return
     aps = scan["scored_networks"]
     mode = scan["scan_mode"]
-    source = "Windows" if mode == "live_netsh" else "Mô phỏng · " + mode.removeprefix("simulation:")
+    source = {"live_netsh": "Windows", "live_corewlan": "macOS"}.get(
+        mode, "Mô phỏng · " + mode.removeprefix("simulation:")
+    )
     st.caption(f"{source} · {scan['scanned_at']} · {len(aps)} AP từ Tab 1")
     if scan.get("refresh_warning"):
-        st.warning("Windows chưa xác nhận lần quét mới. Danh sách AP có thể đã cũ.")
+        st.warning(scan["refresh_warning"])
     if not aps:
         st.info("Lần quét này không có AP để phân tích.")
         return
